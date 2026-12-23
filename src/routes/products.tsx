@@ -89,8 +89,14 @@ function ProductListPage() {
   const navigate = Route.useNavigate();
   const { data: products = [], isLoading } = useProducts();
   const { data: categories = [] } = useCategories();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({});
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [minInput, setMinInput] = useState(search.minPrice?.toString() || "");
+  const [maxInput, setMaxInput] = useState(search.maxPrice?.toString() || "");
+
+  useEffect(() => {
+    setMinInput(search.minPrice?.toString() || "");
+    setMaxInput(search.maxPrice?.toString() || "");
+  }, [search.minPrice, search.maxPrice]);
 
   const uniqueBrands = useMemo(() => {
     const brandSet = new Set<string>();
@@ -103,16 +109,12 @@ function ProductListPage() {
     return Array.from(brandSet).sort((a, b) => a.localeCompare(b));
   }, [products]);
 
-  // Sync expandedParents with current active category selection
-  useEffect(() => {
-    if (search.category && categories.length > 0) {
-      const activeCat = categories.find((c) => c.slug === search.category);
-      if (activeCat) {
-        const parentId = activeCat.parent_id || activeCat.id;
-        setExpandedParents((prev) => ({ ...prev, [parentId]: true }));
-      }
-    }
-  }, [search.category, categories]);
+  // Sync price inputs handled above; keep helper for custom price filter
+  const applyCustomPrice = () => {
+    const min = minInput ? Number(minInput) : undefined;
+    const max = maxInput ? Number(maxInput) : undefined;
+    update({ minPrice: min, maxPrice: max });
+  };
 
   // Filter and Sort Products logic
   const filtered = useMemo(() => {
@@ -214,7 +216,7 @@ function ProductListPage() {
     navigate({
       search: { sort: search.sort || "popular", q: search.q },
     });
-    setMobileOpen(false);
+    setFilterOpen(false);
   };
 
   // Determine active category names for displaying stats
@@ -261,481 +263,454 @@ function ProductListPage() {
     return chips;
   }, [search, categories]);
 
-  // Sidebar Filter Form Component
-  const FiltersSidebarContent = ({ className = "", onClose = () => {} }) => {
-    const [minInput, setMinInput] = useState(search.minPrice?.toString() || "");
-    const [maxInput, setMaxInput] = useState(search.maxPrice?.toString() || "");
-
-    useEffect(() => {
-      setMinInput(search.minPrice?.toString() || "");
-      setMaxInput(search.maxPrice?.toString() || "");
-    }, [search.minPrice, search.maxPrice]);
-
-    const applyCustomPrice = () => {
-      const min = minInput ? Number(minInput) : undefined;
-      const max = maxInput ? Number(maxInput) : undefined;
-      update({ minPrice: min, maxPrice: max });
-      onClose();
-    };
-
-    return (
-      <div className={`space-y-5 ${className}`}>
-        {/* Active Header & Clear Filter */}
-        <div className="flex items-center justify-between pb-3 border-b-2 border-slate-200">
-          <div className="flex items-center gap-1.5">
-            <SlidersHorizontal className="size-3.5 text-slate-800 stroke-[2.5]" />
-            <span className="text-xs font-black text-slate-800 uppercase tracking-widest">
-              Filter By
-            </span>
-          </div>
-          {activeChips.length > 0 && (
+  // Sidebar Filter Content (rendered inside slide-out left drawer)
+  const renderFiltersContent = () => (
+    <div className="space-y-5">
+      {/* Search Input Filter */}
+      <div className="space-y-2 pb-4 border-b border-slate-200">
+        <div className="relative flex items-center bg-slate-50 border border-slate-200 focus-within:bg-white focus-within:border-indigo-400 transition-all">
+          <input
+            type="text"
+            placeholder="Search toys..."
+            value={search.q || ""}
+            onChange={(e) => update({ q: e.target.value || undefined })}
+            className="w-full bg-transparent px-2.5 py-2 outline-none text-xs text-slate-800 placeholder:text-slate-400"
+          />
+          {search.q && (
             <button
-              onClick={clearAllFilters}
-              className="text-[10px] font-black text-indigo-600 hover:text-indigo-800 transition-colors uppercase tracking-widest flex items-center gap-1 cursor-pointer"
+              onClick={() => update({ q: undefined })}
+              className="pr-2 text-slate-400 hover:text-slate-600 flex items-center justify-center cursor-pointer"
             >
-              <RotateCcw className="size-3" /> Reset
+              <X className="size-3" />
             </button>
           )}
         </div>
+      </div>
 
-        {/* Search Input Filter */}
-        <div className="space-y-2 pb-4 border-b border-slate-200">
-          <div className="relative flex items-center bg-slate-50 border border-slate-200 focus-within:bg-white focus-within:border-indigo-400 transition-all">
-            <input
-              type="text"
-              placeholder="Search toys..."
-              value={search.q || ""}
-              onChange={(e) => update({ q: e.target.value || undefined })}
-              className="w-full bg-transparent px-2.5 py-2 outline-none text-xs text-slate-800 placeholder:text-slate-400"
+      {/* 1. Category Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Collections
+        </h4>
+        <div className="flex flex-col gap-0.5 pr-1">
+          <button
+            onClick={() => update({ category: undefined })}
+            className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+              !search.category
+                ? "bg-indigo-50 text-indigo-700 font-bold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            <span
+              className={`size-2 rounded-full border ${!search.category ? "bg-indigo-600 border-indigo-600" : "border-slate-300"}`}
             />
-            {search.q && (
+            All Categories
+          </button>
+
+          {categories.map((cat) => {
+            const isActive = search.category === cat.slug;
+            return (
               <button
-                onClick={() => update({ q: undefined })}
-                className="pr-2 text-slate-400 hover:text-slate-600 flex items-center justify-center cursor-pointer"
+                key={cat.id}
+                onClick={() => update({ category: isActive ? undefined : cat.slug })}
+                className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+                  isActive
+                    ? "bg-indigo-50 text-indigo-700 font-bold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
               >
-                <X className="size-3" />
+                <span
+                  className={`size-2 rounded-full border ${isActive ? "bg-indigo-600 border-indigo-600" : "border-slate-300"}`}
+                />
+                {cat.name}
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* 1. Category Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Collections
-          </h4>
-          <div className="flex flex-col gap-0.5 pr-1">
-            <button
-              onClick={() => {
-                update({ category: undefined });
-                onClose();
-              }}
-              className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                !search.category
-                  ? "bg-indigo-50 text-indigo-700 font-bold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              }`}
-            >
-              <span
-                className={`size-2 rounded-full border ${!search.category ? "bg-indigo-600 border-indigo-600" : "border-slate-300"}`}
-              />
-              All Categories
-            </button>
-
-            {categories.map((cat) => {
-              const isActive = search.category === cat.slug;
-              return (
-                <button
-                  key={cat.id}
-                  onClick={() => {
-                    update({ category: isActive ? undefined : cat.slug });
-                    onClose();
-                  }}
-                  className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-700 font-bold"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  <span
-                    className={`size-2 rounded-full border ${isActive ? "bg-indigo-600 border-indigo-600" : "border-slate-300"}`}
-                  />
-                  {cat.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 2. Age Range Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Age Range
-          </h4>
-          <div className="flex flex-wrap gap-1">
-            {AGE_RANGES.map((age) => {
-              const isActive = search.age === age;
-              return (
-                <button
-                  key={age}
-                  onClick={() => {
-                    update({ age: isActive ? undefined : age });
-                    onClose();
-                  }}
-                  className={`px-2 py-1 text-[10px] font-bold border transition-all cursor-pointer ${
-                    isActive
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400 hover:bg-white hover:text-slate-900"
-                  }`}
-                >
-                  {age}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 3. Brands Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Brands
-          </h4>
-          <div className="flex flex-col gap-0.5 pr-1">
-            {uniqueBrands.map((brand) => {
-              const isActive = search.brand?.toLowerCase() === brand.toLowerCase();
-              return (
-                <button
-                  key={brand}
-                  onClick={() => {
-                    update({ brand: isActive ? undefined : brand });
-                    onClose();
-                  }}
-                  className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-700 font-bold"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  }`}
-                >
-                  {isActive ? (
-                    <CheckSquare className="size-4 text-indigo-600 shrink-0" />
-                  ) : (
-                    <Square className="size-4 text-slate-300 shrink-0" />
-                  )}
-                  <span className="truncate">{brand}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 4. Price Ranges Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Price Range
-          </h4>
-          <div className="flex flex-col gap-0.5">
-            {PRESET_PRICES.map((preset) => {
-              const isActive = search.minPrice === preset.min && search.maxPrice === preset.max;
-              return (
-                <button
-                  key={preset.label}
-                  onClick={() => {
-                    if (isActive) {
-                      update({ minPrice: undefined, maxPrice: undefined });
-                    } else {
-                      update({ minPrice: preset.min, maxPrice: preset.max });
-                    }
-                    onClose();
-                  }}
-                  className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-700 font-bold"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-                  }`}
-                >
-                  {isActive ? (
-                    <CheckSquare className="size-4 text-indigo-600 shrink-0" />
-                  ) : (
-                    <Square className="size-4 text-slate-300 shrink-0" />
-                  )}
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Custom Price Range Inputs */}
-          <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 mt-1">
-            <div className="relative flex-1">
-              <span className="absolute left-2 top-1.5 text-[10px] text-slate-400 font-semibold">
-                ₹
-              </span>
-              <input
-                type="number"
-                placeholder="Min"
-                value={minInput}
-                onChange={(e) => setMinInput(e.target.value)}
-                className="w-full bg-slate-50 text-xs pl-4.5 pr-1.5 py-1.5 border border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none text-slate-800 placeholder:text-slate-400 font-medium transition-all"
-              />
-            </div>
-            <span className="text-slate-400 text-[10px] font-bold">-</span>
-            <div className="relative flex-1">
-              <span className="absolute left-2 top-1.5 text-[10px] text-slate-400 font-semibold">
-                ₹
-              </span>
-              <input
-                type="number"
-                placeholder="Max"
-                value={maxInput}
-                onChange={(e) => setMaxInput(e.target.value)}
-                className="w-full bg-slate-50 text-xs pl-4.5 pr-1.5 py-1.5 border border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none text-slate-800 placeholder:text-slate-400 font-medium transition-all"
-              />
-            </div>
-            <button
-              onClick={applyCustomPrice}
-              className="bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold px-3 py-1.5 transition-all cursor-pointer shrink-0"
-            >
-              Apply
-            </button>
-          </div>
-        </div>
-
-        {/* 5. Special Deals Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Deals & Offers
-          </h4>
-          <div className="flex flex-col gap-0.5">
-            <button
-              onClick={() => {
-                update({ sale: search.sale ? undefined : true });
-                onClose();
-              }}
-              className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                search.sale
-                  ? "bg-indigo-50 text-indigo-700 font-bold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              }`}
-            >
-              {search.sale ? (
-                <CheckSquare className="size-4 text-indigo-600 shrink-0" />
-              ) : (
-                <Square className="size-4 text-slate-300 shrink-0" />
-              )}
-              On Sale Items
-            </button>
-
-            {["Best Seller", "Trending"].map((b) => {
-              const isActive = search.badge?.toLowerCase().trim() === b.toLowerCase().trim();
-              return (
-                <button
-                  key={b}
-                  onClick={() => {
-                    update({ badge: isActive ? undefined : b });
-                    onClose();
-                  }}
-                  className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-700 font-bold"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-                  }`}
-                >
-                  {isActive ? (
-                    <CheckSquare className="size-4 text-indigo-600 shrink-0" />
-                  ) : (
-                    <Square className="size-4 text-slate-300 shrink-0" />
-                  )}
-                  {b} Only
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 6. Rating Filter */}
-        <div className="space-y-2">
-          <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-            Minimum Rating
-          </h4>
-          <div className="flex flex-col gap-0.5">
-            {[4, 3, 2].map((r) => {
-              const isActive = search.rating === r;
-              return (
-                <button
-                  key={r}
-                  onClick={() => {
-                    update({ rating: isActive ? undefined : r });
-                    onClose();
-                  }}
-                  className={`flex items-center gap-2 text-xs py-1.5 px-2 transition-all cursor-pointer ${
-                    isActive
-                      ? "bg-indigo-50 text-indigo-700 font-bold"
-                      : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
-                  }`}
-                >
-                  {isActive ? (
-                    <CheckSquare className="size-4 text-indigo-600 shrink-0" />
-                  ) : (
-                    <Square className="size-4 text-slate-300 shrink-0" />
-                  )}
-                  <span className="flex items-center gap-0.5 shrink-0">
-                    {[...Array(5)].map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`size-3 ${i < r ? "fill-amber-400 text-amber-400" : "text-slate-200"}`}
-                      />
-                    ))}
-                  </span>
-                  <span className="text-[10px] text-slate-400">& Up</span>
-                </button>
-              );
-            })}
-          </div>
+            );
+          })}
         </div>
       </div>
-    );
-  };
+
+      {/* 2. Age Range Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Age Range
+        </h4>
+        <div className="flex flex-wrap gap-1">
+          {AGE_RANGES.map((age) => {
+            const isActive = search.age === age;
+            return (
+              <button
+                key={age}
+                onClick={() => update({ age: isActive ? undefined : age })}
+                className={`px-2 py-1 text-[10px] font-bold border transition-all cursor-pointer ${
+                  isActive
+                    ? "bg-slate-900 text-white border-slate-900"
+                    : "bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400 hover:bg-white hover:text-slate-900"
+                }`}
+              >
+                {age}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Brands Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Brands
+        </h4>
+        <div className="flex flex-col gap-0.5 pr-1">
+          {uniqueBrands.map((brand) => {
+            const isActive = search.brand?.toLowerCase() === brand.toLowerCase();
+            return (
+              <button
+                key={brand}
+                onClick={() => update({ brand: isActive ? undefined : brand })}
+                className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+                  isActive
+                    ? "bg-indigo-50 text-indigo-700 font-bold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                {isActive ? (
+                  <CheckSquare className="size-4 text-indigo-600 shrink-0" />
+                ) : (
+                  <Square className="size-4 text-slate-300 shrink-0" />
+                )}
+                <span className="truncate">{brand}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 4. Price Ranges Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Price Range
+        </h4>
+        <div className="flex flex-col gap-0.5">
+          {PRESET_PRICES.map((preset) => {
+            const isActive = search.minPrice === preset.min && search.maxPrice === preset.max;
+            return (
+              <button
+                key={preset.label}
+                onClick={() => {
+                  if (isActive) {
+                    update({ minPrice: undefined, maxPrice: undefined });
+                  } else {
+                    update({ minPrice: preset.min, maxPrice: preset.max });
+                  }
+                }}
+                className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+                  isActive
+                    ? "bg-indigo-50 text-indigo-700 font-bold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                }`}
+              >
+                {isActive ? (
+                  <CheckSquare className="size-4 text-indigo-600 shrink-0" />
+                ) : (
+                  <Square className="size-4 text-slate-300 shrink-0" />
+                )}
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Price Range Inputs */}
+        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-200 mt-1">
+          <div className="relative flex-1">
+            <span className="absolute left-2 top-1.5 text-[10px] text-slate-400 font-semibold">
+              ₹
+            </span>
+            <input
+              type="number"
+              placeholder="Min"
+              value={minInput}
+              onChange={(e) => setMinInput(e.target.value)}
+              className="w-full bg-slate-50 text-xs pl-4.5 pr-1.5 py-1.5 border border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none text-slate-800 placeholder:text-slate-400 font-medium transition-all"
+            />
+          </div>
+          <span className="text-slate-400 text-[10px] font-bold">-</span>
+          <div className="relative flex-1">
+            <span className="absolute left-2 top-1.5 text-[10px] text-slate-400 font-semibold">
+              ₹
+            </span>
+            <input
+              type="number"
+              placeholder="Max"
+              value={maxInput}
+              onChange={(e) => setMaxInput(e.target.value)}
+              className="w-full bg-slate-50 text-xs pl-4.5 pr-1.5 py-1.5 border border-slate-200 focus:border-indigo-400 focus:bg-white focus:outline-none text-slate-800 placeholder:text-slate-400 font-medium transition-all"
+            />
+          </div>
+          <button
+            onClick={applyCustomPrice}
+            className="bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold px-3 py-1.5 transition-all cursor-pointer shrink-0"
+          >
+            Apply
+          </button>
+        </div>
+      </div>
+
+      {/* 5. Special Deals Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Deals & Offers
+        </h4>
+        <div className="flex flex-col gap-0.5">
+          <button
+            onClick={() => update({ sale: search.sale ? undefined : true })}
+            className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+              search.sale
+                ? "bg-indigo-50 text-indigo-700 font-bold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            {search.sale ? (
+              <CheckSquare className="size-4 text-indigo-600 shrink-0" />
+            ) : (
+              <Square className="size-4 text-slate-300 shrink-0" />
+            )}
+            On Sale Items
+          </button>
+
+          {["Best Seller", "Trending"].map((b) => {
+            const isActive = search.badge?.toLowerCase().trim() === b.toLowerCase().trim();
+            return (
+              <button
+                key={b}
+                onClick={() => update({ badge: isActive ? undefined : b })}
+                className={`text-left text-xs py-1.5 px-2 transition-all cursor-pointer flex items-center gap-2 ${
+                  isActive
+                    ? "bg-indigo-50 text-indigo-700 font-bold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                }`}
+              >
+                {isActive ? (
+                  <CheckSquare className="size-4 text-indigo-600 shrink-0" />
+                ) : (
+                  <Square className="size-4 text-slate-300 shrink-0" />
+                )}
+                {b} Only
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 6. Rating Filter */}
+      <div className="space-y-2">
+        <h4 className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
+          Minimum Rating
+        </h4>
+        <div className="flex flex-col gap-0.5">
+          {[4, 3, 2].map((r) => {
+            const isActive = search.rating === r;
+            return (
+              <button
+                key={r}
+                onClick={() => update({ rating: isActive ? undefined : r })}
+                className={`flex items-center gap-2 text-xs py-1.5 px-2 transition-all cursor-pointer ${
+                  isActive
+                    ? "bg-indigo-50 text-indigo-700 font-bold"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                }`}
+              >
+                {isActive ? (
+                  <CheckSquare className="size-4 text-indigo-600 shrink-0" />
+                ) : (
+                  <Square className="size-4 text-slate-300 shrink-0" />
+                )}
+                <span className="flex items-center gap-0.5 shrink-0">
+                  {[...Array(5)].map((_, i) => (
+                    <Star
+                      key={i}
+                      className={`size-3 ${i < r ? "fill-amber-400 text-amber-400" : "text-slate-200"}`}
+                    />
+                  ))}
+                </span>
+                <span className="text-[10px] text-slate-400">& Up</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-50/30 pb-20">
-      {/* Main 2-Column Grid */}
+      {/* Full-width Product Container (5 products per row on desktop) */}
       <section className="max-w-7xl mx-auto mt-4">
-        <div className="flex items-start">
-          {/* Desktop Left Persistent Sidebar - wide, flush left, no rounded corners */}
-          <aside className="hidden lg:block w-72 xl:w-80 bg-white border-r border-t border-b border-slate-200 p-4 sticky top-[100px] h-[calc(100vh-140px)] overflow-y-auto custom-scrollbar shrink-0">
-            <FiltersSidebarContent />
-          </aside>
-
-          {/* Right Product Listings Column */}
-          <div className="flex-1 w-full space-y-4 px-4">
-            {/* Controls Bar (Sort Select and Mobile Filters Button) */}
-            <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 p-3">
-              {/* Mobile filter trigger button */}
-              <div className="lg:hidden">
-                <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-                  <SheetTrigger asChild>
-                    <button className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[10px] uppercase tracking-widest shadow-md transition cursor-pointer">
-                      <SlidersHorizontal className="size-3.5" /> Filters
-                      {activeChips.length > 0 && (
-                        <span className="size-4.5 rounded-full bg-white text-slate-950 font-black text-[9px] flex items-center justify-center shadow-xs">
-                          {activeChips.length}
-                        </span>
-                      )}
-                    </button>
-                  </SheetTrigger>
-                  <SheetContent
-                    side="left"
-                    className="w-[300px] overflow-y-auto custom-scrollbar pt-10"
+        <div className="w-full space-y-4 px-4">
+          {/* Controls Bar (Left Filters Button + Count + Sort Select) */}
+          <div className="flex items-center justify-between gap-3 bg-white border border-slate-200 p-3">
+            {/* Single Left Filter Sidebar Trigger Button (Desktop + Mobile) */}
+            <div className="flex items-center gap-3">
+              <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
+                <SheetTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex items-center gap-2 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[11px] uppercase tracking-widest shadow-sm transition cursor-pointer"
                   >
-                    <SheetHeader className="mb-4">
-                      <SheetTitle className="text-left font-display text-lg uppercase tracking-wider text-slate-900">
-                        Toy Filters
+                    <SlidersHorizontal className="size-3.5" />
+                    <span>Filters</span>
+                    {activeChips.length > 0 && (
+                      <span className="size-4.5 rounded-full bg-white text-slate-950 font-black text-[9px] flex items-center justify-center shadow-xs">
+                        {activeChips.length}
+                      </span>
+                    )}
+                  </button>
+                </SheetTrigger>
+                <SheetContent
+                  side="left"
+                  className="w-[310px] sm:w-[350px] p-0 flex flex-col bg-white"
+                >
+                  <SheetHeader className="px-5 py-4 border-b border-slate-200 pr-12">
+                    <div className="flex items-center justify-between gap-2">
+                      <SheetTitle className="text-left font-display text-base uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                        <SlidersHorizontal className="size-4" />
+                        Filters
                       </SheetTitle>
-                    </SheetHeader>
-                    <FiltersSidebarContent onClose={() => setMobileOpen(false)} />
-                  </SheetContent>
-                </Sheet>
-              </div>
+                      {activeChips.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearAllFilters}
+                          className="text-[10px] font-black text-indigo-600 hover:text-indigo-800 uppercase tracking-widest flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCcw className="size-3" /> Reset
+                        </button>
+                      )}
+                    </div>
+                  </SheetHeader>
 
-              {/* Display desktop active filter count */}
-              <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-slate-500">
+                  <div className="flex-1 overflow-y-auto px-5 py-4 custom-scrollbar">
+                    {renderFiltersContent()}
+                  </div>
+
+                  <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center gap-2">
+                    {activeChips.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={clearAllFilters}
+                        className="px-4 py-2.5 border border-slate-300 bg-white text-slate-700 text-xs font-bold uppercase tracking-wider hover:bg-slate-100 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setFilterOpen(false)}
+                      className="flex-1 bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold uppercase tracking-widest py-2.5 cursor-pointer transition"
+                    >
+                      Show {filtered.length} Products
+                    </button>
+                  </div>
+                </SheetContent>
+              </Sheet>
+
+              {/* Item count */}
+              <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-slate-500">
                 <span className="bg-slate-100 text-slate-800 px-2.5 py-0.5 text-xs font-bold">
                   {filtered.length}
-                </span>{" "}
-                items
+                </span>
+                <span>items</span>
                 {activeCategoryName && <span className="text-slate-300">|</span>}
                 {activeCategoryName && (
-                  <span className="text-slate-600 truncate max-w-[150px]">
+                  <span className="text-slate-600 truncate max-w-[180px]">
                     {activeCategoryName}
                   </span>
                 )}
               </div>
-
-              {/* Sorting selector */}
-              <div className="flex items-center gap-2 ml-auto">
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest hidden sm:inline">
-                  Sort By:
-                </span>
-                <div className="relative">
-                  <select
-                    value={search.sort}
-                    onChange={(e) => update({ sort: e.target.value as Search["sort"] })}
-                    className="text-xs font-extrabold border border-slate-200 bg-white pl-3 pr-8 py-2 focus:outline-none uppercase tracking-wider text-slate-700 cursor-pointer appearance-none"
-                  >
-                    <option value="popular">🔥 Popular</option>
-                    <option value="newest">🆕 Newest First</option>
-                    <option value="price_asc">📈 Price: Low to High</option>
-                    <option value="price_desc">📉 Price: High to Low</option>
-                    <option value="rating">⭐ Highly Rated</option>
-                  </select>
-                  <ChevronDown className="size-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
-                </div>
-              </div>
             </div>
 
-            {/* Active Filters dismissal chips bar */}
-            {activeChips.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2.5 bg-indigo-50/20 border border-indigo-100/50 p-3 md:p-3.5">
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
-                  Active Filters:
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {activeChips.map((chip) => (
-                    <button
-                      key={chip.key}
-                      onClick={() => update({ [chip.key]: chip.value })}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-extrabold bg-white text-slate-700 hover:text-slate-950 border border-slate-200 hover:border-indigo-300 transition-all cursor-pointer uppercase tracking-wider group"
-                    >
-                      {chip.label}
-                      <X className="size-3 text-slate-400 group-hover:text-rose-500 stroke-[2.5] transition-colors" />
-                    </button>
-                  ))}
-                  <button
-                    onClick={clearAllFilters}
-                    className="inline-flex items-center gap-1 text-[10px] font-black text-indigo-600 hover:text-indigo-800 transition-colors uppercase tracking-widest ml-1 cursor-pointer"
-                  >
-                    <RotateCcw className="size-3" /> Clear All
-                  </button>
-                </div>
+            {/* Sorting selector */}
+            <div className="flex items-center gap-2 ml-auto">
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest hidden sm:inline">
+                Sort By:
+              </span>
+              <div className="relative">
+                <select
+                  value={search.sort}
+                  onChange={(e) => update({ sort: e.target.value as Search["sort"] })}
+                  className="text-xs font-extrabold border border-slate-200 bg-white pl-3 pr-8 py-2 focus:outline-none uppercase tracking-wider text-slate-700 cursor-pointer appearance-none"
+                >
+                  <option value="popular">🔥 Popular</option>
+                  <option value="newest">🆕 Newest First</option>
+                  <option value="price_asc">📈 Price: Low to High</option>
+                  <option value="price_desc">📉 Price: High to Low</option>
+                  <option value="rating">⭐ Highly Rated</option>
+                </select>
+                <ChevronDown className="size-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
               </div>
-            )}
+            </div>
+          </div>
 
-            {/* Listing grid / State handler */}
-            {isLoading ? (
-              <div className="bg-white border border-slate-100 rounded-3xl p-20 text-center shadow-xs">
-                <div className="size-12 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4" />
-                <p className="text-sm font-medium text-slate-400">Loading our toy catalogue...</p>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="bg-white border border-slate-100 rounded-3xl p-16 text-center shadow-xs max-w-2xl mx-auto">
-                <div className="text-6xl mb-4 animate-bounce">🤖</div>
-                <h3 className="text-lg font-bold text-slate-800 mb-1">
-                  No toys match your criteria
-                </h3>
-                <p className="text-sm text-slate-400 max-w-sm mx-auto mb-6">
-                  We couldn't find any items matching those filters. Try clearing some options or
-                  searches.
-                </p>
+          {/* Active Filters dismissal chips bar */}
+          {activeChips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5 bg-indigo-50/20 border border-indigo-100/50 p-3 md:p-3.5">
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest">
+                Active Filters:
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    onClick={() => update({ [chip.key]: chip.value })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-extrabold bg-white text-slate-700 hover:text-slate-950 border border-slate-200 hover:border-indigo-300 transition-all cursor-pointer uppercase tracking-wider group"
+                  >
+                    {chip.label}
+                    <X className="size-3 text-slate-400 group-hover:text-rose-500 stroke-[2.5] transition-colors" />
+                  </button>
+                ))}
                 <button
                   onClick={clearAllFilters}
-                  className="bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs uppercase tracking-widest px-6 py-3.5 rounded-xl shadow-md transition cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[10px] font-black text-indigo-600 hover:text-indigo-800 transition-colors uppercase tracking-widest ml-1 cursor-pointer"
                 >
-                  Reset All Filters
+                  <RotateCcw className="size-3" /> Clear All
                 </button>
               </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4">
-                {filtered.map((p) => (
-                  <div
-                    key={p.id}
-                    className="transition-transform hover:-translate-y-1 duration-300"
-                  >
-                    <ProductCard product={p} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+            </div>
+          )}
+
+          {/* Listing grid / State handler (5 products per row on desktop) */}
+          {isLoading ? (
+            <div className="bg-white border border-slate-100 rounded-none p-20 text-center shadow-xs">
+              <div className="size-12 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4" />
+              <p className="text-sm font-medium text-slate-400">Loading our toy catalogue...</p>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="bg-white border border-slate-100 rounded-none p-16 text-center shadow-xs max-w-2xl mx-auto">
+              <div className="text-6xl mb-4 animate-bounce">🤖</div>
+              <h3 className="text-lg font-bold text-slate-800 mb-1">
+                No toys match your criteria
+              </h3>
+              <p className="text-sm text-slate-400 max-w-sm mx-auto mb-6">
+                We couldn't find any items matching those filters. Try clearing some options or
+                searches.
+              </p>
+              <button
+                onClick={clearAllFilters}
+                className="bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs uppercase tracking-widest px-6 py-3.5 rounded-none shadow-md transition cursor-pointer"
+              >
+                Reset All Filters
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 md:gap-4">
+              {filtered.map((p) => (
+                <div
+                  key={p.id}
+                  className="transition-transform hover:-translate-y-1 duration-300"
+                >
+                  <ProductCard product={p} />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>

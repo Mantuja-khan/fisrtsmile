@@ -3,6 +3,7 @@ import api from "@/services/api";
 
 type User = {
   _id: string;
+  unique_id?: string;
   full_name: string;
   email: string;
   phone?: string;
@@ -17,6 +18,7 @@ type User = {
 type AuthState = {
   user: User | null;
   isAdmin: boolean;
+  hasPhoneLogin: boolean;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (
@@ -37,6 +39,12 @@ type AuthState = {
 
 const Ctx = createContext<AuthState | null>(null);
 
+const isValidPhone = (phone?: string) => {
+  if (!phone) return false;
+  const digits = String(phone).replace(/\D/g, "");
+  return digits.length >= 10;
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -49,6 +57,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const parsedUser = JSON.parse(userInfo);
         setUser(parsedUser);
         setIsAdmin(parsedUser.role === "admin");
+
+        if (parsedUser?.token) {
+          api
+            .get("/auth/profile")
+            .then(({ data }) => {
+              const merged = { ...parsedUser, ...data, token: parsedUser.token };
+              setUser(merged);
+              setIsAdmin(merged.role === "admin");
+              localStorage.setItem("userInfo", JSON.stringify(merged));
+            })
+            .catch((err) => {
+              const status = err?.response?.status;
+              if (status === 401 || status === 403) {
+                setUser(null);
+                setIsAdmin(false);
+                localStorage.removeItem("userInfo");
+              }
+            });
+        }
       } catch (e) {
         localStorage.removeItem("userInfo");
       }
@@ -131,11 +158,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("userInfo");
   };
 
+  const hasPhoneLogin = Boolean(user && isValidPhone(user.phone));
+
   return (
     <Ctx.Provider
       value={{
         user,
         isAdmin,
+        hasPhoneLogin,
         loading,
         signIn,
         signUp,

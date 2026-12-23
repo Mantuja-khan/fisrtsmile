@@ -1,7 +1,10 @@
 import Order from "../models/Order.js";
+import Product from "../models/Product.js";
 import dotenv from "dotenv";
 import { trackShipmentByAWB, createShiprocketOrder } from "../services/shiprocketService.js";
 import { generatePayUHash, verifyPayUResponseHash } from "../services/payuService.js";
+import { findShiprocketOrderByAnyId, syncRecentShiprocketOrders } from "./shiprocketController.js";
+import { deductStockForOrder, restoreStockForOrder } from "../utils/inventory.js";
 dotenv.config();
 
 // @desc    Create new order
@@ -25,6 +28,28 @@ export const addOrderItems = async (req, res) => {
     res.status(400).json({ message: "No order items" });
     return;
   } else {
+    // Verify stock availability before creating order
+    for (const item of orderItems || []) {
+      const prod = item.product_id && item.product_id.match?.(/^[0-9a-fA-F]{24}$/)
+        ? await Product.findById(item.product_id)
+        : item.name
+          ? await Product.findOne({ name: item.name })
+          : null;
+      if (prod) {
+        const stockQty = typeof prod.stock === "number" ? prod.stock : prod.in_stock ? 100 : 0;
+        const reqQty = Math.max(1, Number(item.qty || item.quantity || 1));
+        if (!prod.in_stock || stockQty < reqQty) {
+          res.status(400).json({
+            message:
+              stockQty <= 0 || !prod.in_stock
+                ? `${prod.name} is currently out of stock`
+                : `Only ${stockQty} unit(s) available for ${prod.name}`,
+          });
+          return;
+        }
+      }
+    }
+
     const order_number = "ORD" + Date.now();
     const order = new Order({
       order_number,
@@ -45,9 +70,15 @@ export const addOrderItems = async (req, res) => {
       customer_email,
       customer_phone,
       user: req.user ? req.user._id : null,
+      user_unique_id: req.user?.unique_id || "",
     });
 
     const createdOrder = await order.save();
+    // For COD orders, deduct stock immediately on placement.
+    // For online payment orders, stock is deducted after payment succeeds (handlePayUResponse).
+    if (String(paymentMethod || "").toLowerCase() === "cod") {
+      await deductStockForOrder(createdOrder._id);
+    }
     res.status(201).json(createdOrder);
   }
 };
@@ -56,13 +87,20 @@ export const addOrderItems = async (req, res) => {
 // @route   GET /api/orders/:id
 // @access  Private
 export const getOrderById = async (req, res) => {
-  const order = await Order.findById(req.params.id).populate("user", "full_name email");
+  const order = await Order.findById(req.params.id).populate("user", "full_name email unique_id");
 
-  if (order) {
-    res.json(order);
-  } else {
+  if (!order) {
     res.status(404).json({ message: "Order not found" });
+    return;
   }
+
+  const ownerId = order.user?._id ? order.user._id.toString() : order.user ? order.user.toString() : null;
+  if (req.user.role !== "admin" && ownerId !== req.user._id.toString()) {
+    res.status(401).json({ message: "Not authorized to view this order" });
+    return;
+  }
+
+  res.json(order);
 };
 
 // @desc    Update order status
@@ -72,7 +110,14 @@ export const updateOrderStatus = async (req, res) => {
   const order = await Order.findById(req.params.id);
 
   if (order) {
-    order.status = req.body.status || order.status;
+    const prevStatus = String(order.status || "").toLowerCase();
+    const nextStatus = req.body.status || order.status;
+    const nextLower = String(nextStatus || "").toLowerCase();
+
+    order.status = nextStatus;
+    if (req.body.refund_status !== undefined) {
+      order.refund_status = req.body.refund_status;
+    }
     if (req.body.isPaid !== undefined) {
       order.isPaid = req.body.isPaid;
       if (req.body.isPaid && !order.paidAt) {
@@ -85,7 +130,29 @@ export const updateOrderStatus = async (req, res) => {
     if (req.body.shipment_id !== undefined) order.shipment_id = req.body.shipment_id;
     if (req.body.tracking_url !== undefined) order.tracking_url = req.body.tracking_url;
 
+    const isBecomingRestorable = nextLower === "cancelled" || nextLower === "returned";
+    const wasRestorable = prevStatus === "cancelled" || prevStatus === "returned";
+
+    if (isBecomingRestorable && !order.cancelled_at) {
+      order.cancelled_at = new Date();
+    }
+
     const updatedOrder = await order.save();
+
+    if (isBecomingRestorable) {
+      await restoreStockForOrder(updatedOrder._id);
+    } else if (wasRestorable && !isBecomingRestorable) {
+      await Order.updateOne(
+        { _id: updatedOrder._id },
+        { $set: { stock_deducted: false, stock_restored: false } }
+      );
+      if (updatedOrder.isPaid || String(updatedOrder.payment_method || "").toLowerCase() === "cod") {
+        await deductStockForOrder(updatedOrder._id);
+      }
+    } else if (updatedOrder.isPaid && !updatedOrder.stock_deducted && !isBecomingRestorable) {
+      await deductStockForOrder(updatedOrder._id);
+    }
+
     res.json(updatedOrder);
   } else {
     res.status(404).json({ message: "Order not found" });
@@ -96,6 +163,7 @@ export const updateOrderStatus = async (req, res) => {
 // @route   GET /api/orders
 // @access  Private/Admin
 export const getOrders = async (req, res) => {
+  await syncRecentShiprocketOrders();
   const orders = await Order.find({}).sort({ createdAt: -1 });
   res.json(orders);
 };
@@ -104,41 +172,115 @@ export const getOrders = async (req, res) => {
 // @route   GET /api/orders/myorders
 // @access  Private
 export const getMyOrders = async (req, res) => {
+  const cleanPhone = req.user.phone ? req.user.phone.replace(/\D/g, "") : "";
+  const phone10 = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+
+  if (!phone10 && req.user.role !== "admin") {
+    return res.status(403).json({ message: "Please login with your phone number to view orders." });
+  }
+
   let query = { user: req.user._id };
-  if (req.user.phone) {
-    const cleanPhone = req.user.phone.replace(/\D/g, ""); // Keep only digits
-    const phoneVariants = [req.user.phone, cleanPhone];
-    if (cleanPhone.length === 10) {
-      phoneVariants.push(`+91${cleanPhone}`);
-      phoneVariants.push(`91${cleanPhone}`);
-      phoneVariants.push(`0${cleanPhone}`);
-    } else if (cleanPhone.length === 12 && cleanPhone.startsWith("91")) {
-      const tenDigit = cleanPhone.substring(2);
-      phoneVariants.push(tenDigit);
-      phoneVariants.push(`+${cleanPhone}`);
-    }
-    const uniqueVariants = [...new Set(phoneVariants)];
+  if (phone10) {
+    const uniqueVariants = [
+      ...new Set([req.user.phone, phone10, `+91${phone10}`, `91${phone10}`, `0${phone10}`].filter(Boolean)),
+    ];
     query = {
       $or: [
         { user: req.user._id },
-        { customer_phone: { $in: uniqueVariants } },
-        { "shipping_address.phone": { $in: uniqueVariants } }
-      ]
+        { user: null, customer_phone: { $in: uniqueVariants } },
+        { user: null, "shipping_address.phone": { $in: uniqueVariants } },
+      ],
     };
   }
   const orders = await Order.find(query).sort({ createdAt: -1 });
   res.json(orders);
 };
 
-// @desc    Get order by order number
+// @desc    Get order by order number (supports local ORD... and Shiprocket order_id / fastrr_order_id)
 // @route   GET /api/orders/track/:orderNumber
 // @access  Public
 export const getOrderByNumber = async (req, res) => {
-  const order = await Order.findOne({ order_number: req.params.orderNumber });
-  if (order) {
-    res.json(order);
-  } else {
-    res.status(404).json({ message: "Order not found" });
+  try {
+    const rawNum = String(req.params.orderNumber || "").trim();
+    if (!rawNum) {
+      return res.status(400).json({ message: "Order ID is required" });
+    }
+
+    const escaped = rawNum.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const regex = new RegExp(`^${escaped}$`, "i");
+
+    const order = await Order.findOne({
+      $or: [
+        { order_number: regex },
+        { shiprocket_order_id: regex },
+      ],
+    }).lean();
+
+    // Also try fetching live Shiprocket order details
+    const srLookupId = order?.shiprocket_order_id || (!order ? rawNum : null);
+    let srOrder = null;
+    if (srLookupId) {
+      srOrder = await findShiprocketOrderByAnyId(srLookupId);
+    }
+
+    if (order && !srOrder) {
+      return res.json(order);
+    }
+
+    if (srOrder) {
+      const addr = srOrder.shipping_address;
+      const formattedName = addr
+        ? [addr.first_name, addr.last_name].filter(Boolean).join(" ").trim()
+        : "";
+      const mapSrToStoreStatus = (srStatus, dbStatus) => {
+        if (dbStatus) return dbStatus.toLowerCase();
+        const s = String(srStatus || "").toUpperCase();
+        if (s === "FAILED") return "cancelled";
+        if (s === "SUCCESS") return "processing";
+        return "placed";
+      };
+
+      return res.json({
+        _id: order?._id ? String(order._id) : srOrder.order_id,
+        db_id: order?._id ? String(order._id) : undefined,
+        order_number: order?.order_number || srOrder.order_id,
+        shiprocket_order_id: srOrder.order_id,
+        fastrr_order_id: srOrder.fastrr_order_id || null,
+        status: mapSrToStoreStatus(srOrder.status, order?.status),
+        shiprocket_status: srOrder.status,
+        createdAt: srOrder.order_created_date || order?.createdAt || new Date().toISOString(),
+        edd: srOrder.edd || null,
+        shipping_plan: srOrder.shipping_plan || null,
+        total: Number(srOrder.total_amount_payable ?? order?.total ?? srOrder.subtotal_price ?? 0),
+        subtotal: Number(srOrder.subtotal_price ?? order?.subtotal ?? 0),
+        shipping: Number(srOrder.shipping_charges ?? order?.shipping ?? 0),
+        cod_charge: Number(srOrder.cod_charges ?? order?.cod_charge ?? 0),
+        discount: Number(srOrder.total_discount ?? order?.discount ?? 0),
+        payment_method: srOrder.payment_type || order?.payment_method || "PREPAID",
+        payment_status: srOrder.payment_status || (order?.isPaid ? "Success" : "Pending"),
+        isPaid:
+          String(srOrder.payment_status || "").toLowerCase() === "success" ||
+          Boolean(order?.isPaid),
+        customer_name: formattedName || order?.customer_name || "Customer",
+        customer_phone: srOrder.phone || addr?.phone || order?.customer_phone || "",
+        shipping_address: addr
+          ? {
+              address: [addr.line1, addr.line2, addr.landmark].filter(Boolean).join(", "),
+              city: addr.city || "",
+              state: addr.state || "",
+              pincode: addr.pincode || "",
+            }
+          : order?.shipping_address,
+        items: srOrder.items || order?.items || [],
+        awb_code: order?.awb_code || srOrder.awb_code || "",
+        tracking_url: order?.tracking_url || srOrder.tracking_url || "",
+      });
+    }
+
+    return res.status(404).json({ message: "Order not found" });
+  } catch (error) {
+    console.error("Track order error:", error);
+    return res.status(500).json({ message: "Failed to track order" });
   }
 };
 
@@ -157,7 +299,9 @@ export const cancelOrder = async (req, res) => {
       return;
     }
     order.status = "Cancelled";
+    order.cancelled_at = new Date();
     const updatedOrder = await order.save();
+    await restoreStockForOrder(updatedOrder._id);
     res.json(updatedOrder);
   } else {
     res.status(404).json({ message: "Order not found" });
@@ -293,7 +437,10 @@ export const handlePayUResponse = async (req, res) => {
         order.status = "Processing";
         const saved = await order.save();
 
+        await deductStockForOrder(saved._id);
         createShiprocketOrder(saved);
+      } else if (!order.stock_deducted) {
+        await deductStockForOrder(order._id);
       }
       return res.redirect(`${frontendBase}/payment-success?id=${order.order_number}`);
     } else {

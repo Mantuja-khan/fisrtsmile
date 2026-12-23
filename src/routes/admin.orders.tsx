@@ -110,6 +110,8 @@ function AdminOrders() {
       await api.put(`/orders/${o._id}/status`, { status: capStatus });
       toast.success(`Order marked as ${status}`);
       qc.invalidateQueries({ queryKey: ["admin-orders"] });
+      qc.invalidateQueries({ queryKey: ["admin-products"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
 
       // Auto-open WhatsApp with a pre-filled message for shipped / delivered
       if (newWin && o.customer_phone) {
@@ -162,6 +164,8 @@ function AdminOrders() {
       });
       toast.success("Order marked as Refunded!");
       qc.invalidateQueries({ queryKey: ["admin-orders"] });
+      qc.invalidateQueries({ queryKey: ["admin-products"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
     } catch (error: any) {
       toast.error("Failed to update refund status");
     }
@@ -174,6 +178,8 @@ function AdminOrders() {
       await api.put(`/orders/${o._id}/status`, { status });
       toast.success(`Return request ${action}d!`);
       qc.invalidateQueries({ queryKey: ["admin-orders"] });
+      qc.invalidateQueries({ queryKey: ["admin-products"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
     } catch (error: any) {
       toast.error("Failed to resolve return request");
     }

@@ -5,6 +5,7 @@ import {
   getProductById,
   createProduct,
   updateProduct,
+  updateProductStock,
   deleteProduct,
   createProductReview,
   getProductReviews,
@@ -18,6 +19,7 @@ router
   .get(getProductById)
   .put(protect, admin, updateProduct)
   .delete(protect, admin, deleteProduct);
+router.route("/:id/stock").put(protect, admin, updateProductStock);
 router.route("/:id/reviews").get(getProductReviews).post(protect, createProductReview);
 router.route("/:id/reviews/:reviewId").delete(protect, deleteProductReview);
 

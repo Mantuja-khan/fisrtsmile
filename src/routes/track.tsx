@@ -1,17 +1,38 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState, useCallback } from "react";
-import { Package, Truck, Home, CheckCircle2, XCircle, MapPin } from "lucide-react";
+import { Package, Truck, Home, CheckCircle2, XCircle, MapPin, Calendar } from "lucide-react";
 import api from "@/services/api";
 import { toast } from "sonner";
+import { resolveImage } from "@/data/products";
+import { useAuth } from "@/store/auth";
 
 type OrderRow = {
   _id: string;
+  db_id?: string;
   order_number: string;
+  fastrr_order_id?: string | null;
   status: "placed" | "processing" | "shipped" | "delivered" | "cancelled";
+  shiprocket_status?: string;
   createdAt: string;
+  edd?: string | null;
+  shipping_plan?: string | null;
   total: number;
+  subtotal?: number;
+  shipping?: number;
+  cod_charge?: number;
+  discount?: number;
   payment_method: string;
+  payment_status?: string;
+  isPaid?: boolean;
   customer_name: string;
+  customer_phone?: string;
+  shipping_address?: {
+    address?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+  };
+  items?: { name: string; quantity: number; price: number; image?: string }[];
   awb_code?: string;
   tracking_url?: string;
 };
@@ -32,6 +53,7 @@ const STAGES = [
 
 function TrackPage() {
   const search = Route.useSearch();
+  const { hasPhoneLogin } = useAuth();
   const [orderId, setOrderId] = useState(search.orderId ?? "");
   const [order, setOrder] = useState<OrderRow | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,10 +63,7 @@ function TrackPage() {
     if (!num) return;
     setLoading(true);
     try {
-      // We need a way to fetch order by order_number
-      // For now, I'll fetch all orders and filter or add a backend endpoint
-      // Adding backend endpoint for track is better.
-      const { data } = await api.get(`/orders/track/${num.trim().toUpperCase()}`);
+      const { data } = await api.get(`/orders/track/${encodeURIComponent(num.trim())}`);
 
       if (!data) {
         toast.error("No order found with that ID");
@@ -54,6 +73,7 @@ function TrackPage() {
       }
     } catch (error: any) {
       toast.error(error.response?.data?.message || "Failed to load order");
+      setOrder(null);
     } finally {
       setLoading(false);
     }
@@ -65,10 +85,12 @@ function TrackPage() {
 
   const cancelOrder = async () => {
     if (!order) return;
+    const cancelId = order.db_id || (/^[0-9a-fA-F]{24}$/.test(order._id) ? order._id : null);
+    if (!cancelId) return;
     if (!confirm("Cancel this order? This cannot be undone.")) return;
     setCancelling(true);
     try {
-      await api.put(`/orders/${order._id}/cancel`);
+      await api.put(`/orders/${cancelId}/cancel`);
       toast.success("Order cancelled. Refund (if prepaid) in 4–10 working days.");
       setOrder({ ...order, status: "cancelled" });
     } catch (error: any) {
@@ -79,7 +101,11 @@ function TrackPage() {
   };
 
   const currentIdx = order ? STAGES.findIndex((s) => s.key === order.status.toLowerCase()) : -1;
-  const canCancel = order && (order.status === "placed" || order.status === "processing");
+  const canCancel = Boolean(
+    order &&
+      (order.db_id || /^[0-9a-fA-F]{24}$/.test(order._id)) &&
+      (order.status === "placed" || order.status === "processing"),
+  );
 
   return (
     <div className="container mx-auto px-4 py-6 max-w-3xl">
@@ -111,23 +137,51 @@ function TrackPage() {
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <div className="text-xs text-muted-foreground">Order ID</div>
-              <div className="  ">{order.order_number}</div>
+              <div className="font-bold text-slate-900">
+                #{order.fastrr_order_id || order.order_number}
+                {order.fastrr_order_id && order.fastrr_order_id !== order.order_number && (
+                  <span className="ml-2 text-xs font-mono text-muted-foreground">
+                    ({order.order_number})
+                  </span>
+                )}
+              </div>
               <div className="text-xs text-muted-foreground mt-1">
                 Placed on {new Date(order.createdAt).toLocaleString("en-IN")} · ₹
-                {Number(order.total).toLocaleString("en-IN")} · {order.payment_method.toUpperCase()}
+                {Number(order.total).toLocaleString("en-IN")} ·{" "}
+                {order.payment_method.replace(/_/g, " ").toUpperCase()}
+                {order.payment_status ? ` (${order.payment_status})` : ""}
               </div>
+              {order.edd && (
+                <div className="inline-flex items-center gap-1.5 mt-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 px-2.5 py-1 rounded-full">
+                  <Calendar className="size-3.5" />
+                  Estimated Delivery:{" "}
+                  {new Date(order.edd).toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                  {order.shipping_plan ? ` · ${order.shipping_plan}` : ""}
+                </div>
+              )}
             </div>
-            <span
-              className={`text-xs font-semibold px-2 py-1 rounded text-white ${
-                order.status === "cancelled"
-                  ? "bg-destructive"
-                  : order.status === "delivered"
-                    ? "bg-discount"
-                    : "bg-primary"
-              }`}
-            >
-              {order.status.toUpperCase()}
-            </span>
+            <div className="flex flex-col items-end gap-1">
+              <span
+                className={`text-xs font-semibold px-2.5 py-1 rounded text-white ${
+                  order.status === "cancelled"
+                    ? "bg-destructive"
+                    : order.status === "delivered"
+                      ? "bg-discount"
+                      : "bg-primary"
+                }`}
+              >
+                {order.status.toUpperCase()}
+              </span>
+              {order.shiprocket_status && (
+                <span className="text-[10px] font-bold text-violet-700 bg-violet-50 border border-violet-100 px-2 py-0.5 rounded-full uppercase">
+                  Shiprocket: {order.shiprocket_status}
+                </span>
+              )}
+            </div>
           </div>
 
           {order.status === "cancelled" ? (
@@ -198,39 +252,78 @@ function TrackPage() {
           {order.status !== "cancelled" && order.awb_code && (
             <div className="mt-6 pt-6 border-t border-dashed border-border">
               <LiveShiprocketTracking
-                orderId={order._id}
+                orderId={order.db_id || order._id}
                 awb={order.awb_code}
                 fallbackUrl={order.tracking_url}
               />
             </div>
           )}
 
-          {canCancel && (
-            <div className="mt-5 border-t border-border pt-4">
-              <button
-                onClick={cancelOrder}
-                disabled={cancelling}
-                className="inline-flex items-center gap-2 bg-destructive text-destructive-foreground font-semibold px-4 py-2 rounded-md hover:brightness-110 disabled:opacity-60"
-              >
-                <XCircle className="size-4" /> {cancelling ? "Cancelling..." : "Cancel Order"}
-              </button>
-              <p className="text-xs text-muted-foreground mt-2">
-                Cancellation is allowed only before dispatch. Read our{" "}
-                <a href="/policies/returns" className="text-primary font-semibold">
-                  Cancellation Policy
-                </a>
-                .
-              </p>
+          {/* Items Ordered & Delivery Address */}
+          {(order.items?.length || order.shipping_address) && (
+            <div className="mt-6 pt-5 border-t border-border grid sm:grid-cols-2 gap-4">
+              {order.items && order.items.length > 0 && (
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                    Items Ordered
+                  </div>
+                  <div className="space-y-2">
+                    {order.items.map((it, idx) => (
+                      <div key={idx} className="flex items-center gap-3 p-2 rounded-lg bg-slate-50 border border-slate-100">
+                        <img
+                          src={it.image ? resolveImage(it.image) : "https://placehold.co/64x64?text=Toy"}
+                          alt={it.name}
+                          className="size-11 rounded-md object-contain bg-white border border-slate-100 shrink-0 p-0.5"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold text-slate-800 truncate">{it.name}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            Qty {it.quantity} × ₹{Number(it.price).toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {order.shipping_address && (
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                    Delivery Address
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-600 space-y-1">
+                    <div className="font-bold text-slate-800">{order.customer_name}</div>
+                    {order.shipping_address.address && <div>{order.shipping_address.address}</div>}
+                    <div>
+                      {[order.shipping_address.city, order.shipping_address.state, order.shipping_address.pincode]
+                        .filter(Boolean)
+                        .join(" - ")}
+                    </div>
+                    {order.customer_phone && <div>Phone: {order.customer_phone}</div>}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
-          <p className="mt-4 text-xs text-muted-foreground border-t border-border pt-3">
-            Need help? Email{" "}
-            <a className="text-primary font-semibold" href="mailto:support@trivoxotoys.com">
-              support@trivoxotoys.com
-            </a>
-            .
-          </p>
+          <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+            {hasPhoneLogin ? (
+              <Link to="/my-orders" className="text-xs font-bold text-primary hover:underline">
+                ← Back to My Orders
+              </Link>
+            ) : (
+              <Link to="/" className="text-xs font-bold text-primary hover:underline">
+                ← Back to Home
+              </Link>
+            )}
+            <span className="text-xs text-muted-foreground">
+              Need help? Email{" "}
+              <a className="text-primary font-semibold" href="mailto:support@trivoxotoys.com">
+                support@trivoxotoys.com
+              </a>
+            </span>
+          </div>
         </div>
       )}
     </div>

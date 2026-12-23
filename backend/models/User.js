@@ -1,8 +1,13 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+
+export const generateUniqueUserCode = () =>
+  `TRV-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
 
 const userSchema = new mongoose.Schema(
   {
+    unique_id: { type: String, unique: true, sparse: true },
     full_name: { type: String },
     email: { type: String, required: true, unique: true },
     phone: { type: String },
@@ -24,6 +29,14 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.pre("save", async function () {
+  if (!this.unique_id) {
+    let candidate = generateUniqueUserCode();
+    // Retry on rare collision
+    while (await mongoose.models.User.exists({ unique_id: candidate })) {
+      candidate = generateUniqueUserCode();
+    }
+    this.unique_id = candidate;
+  }
   if (!this.isModified("password")) {
     return;
   }

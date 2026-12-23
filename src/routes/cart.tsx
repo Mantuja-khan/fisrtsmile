@@ -1,10 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useShop } from "@/store/shop";
-import api from "@/services/api";
 import { Trash2, Tag } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { resolveImage } from "@/data/products";
+import { initiateShiprocketCheckout } from "@/utils/shiprocketCheckout";
 
 export const Route = createFileRoute("/cart")({
   head: () => ({ meta: [{ title: "Cart — Trivoxo Toys" }] }),
@@ -19,58 +19,19 @@ function CartPage() {
 
   const checkout = async (event: React.MouseEvent) => {
     event.preventDefault();
+    if (loadingCheckout) return;
     try {
       setLoadingCheckout(true);
-      const payload = {
-        cartData: {
-          items: cartItems.map((item) => ({
-            variant_id:
-              item.product.shiprocketVariantId ||
-              item.product._id,
-            quantity: item.qty,
-          })),
-        },
-        redirectUrl: window.location.origin + "/payment-success",
-        timestamp: new Date().toISOString(),
-      };
-      const res = await api.post("/shiprocket/checkout-token", payload);
-
-      console.log("================================");
-      console.log("SHIPROCKET RESPONSE:", res.data);
-
-      const token =
-        res.data?.token ||
-        res.data?.result?.token;
-
-      const redirectUrl =
-        res.data?.redirect_url ||
-        res.data?.result?.redirect_url ||
-        res.data?.redirectUrl ||
-        res.data?.result?.redirectUrl;
-
-      console.log("TOKEN:", token, "REDIRECT_URL:", redirectUrl);
-      console.log("================================");
-
-      if (redirectUrl) {
-        window.location.href = redirectUrl;
-        return;
-      }
-
-      if (!token) {
-        throw new Error("No checkout URL or token returned from server");
-      }
-
-      const headless = (window as any).HeadlessCheckout;
-      if (headless) {
-        headless.addToCart(event.nativeEvent, token, {
-          fallbackUrl: "https://trivoxotoys.com/cart",
-        });
-      } else {
-        toast.error("Checkout script not loaded");
-      }
+      await initiateShiprocketCheckout(
+        event.nativeEvent,
+        cartItems.map((item) => ({
+          variant_id: item.product.shiprocketVariantId || item.product._id || item.product.id,
+          quantity: item.qty,
+        })),
+      );
     } catch (err: any) {
       console.error("Checkout error:", err);
-      toast.error(err.response?.data?.message || "Failed to initiate checkout");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to initiate checkout");
     } finally {
       setLoadingCheckout(false);
     }
@@ -92,6 +53,10 @@ function CartPage() {
 
   const shipping = subtotal > 0 && subtotal < 999 ? 49 : 0;
   const total = Math.max(0, subtotal - discount) + shipping;
+  const hasOutOfStock = cartItems.some((item) => {
+    const s = typeof item.product.stock === "number" ? item.product.stock : undefined;
+    return !item.product.inStock || (s !== undefined && s < item.qty);
+  });
 
   if (cartItems.length === 0) {
     return (
@@ -143,6 +108,12 @@ function CartPage() {
                   <span className="text-xs line-through text-muted-foreground">
                     ₹{item.product.mrp.toLocaleString("en-IN")}
                   </span>
+                  {(!item.product.inStock ||
+                    (typeof item.product.stock === "number" && item.product.stock < item.qty)) && (
+                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 bg-rose-100 text-rose-700">
+                      Out of Stock
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 mt-2">
                   <div className="inline-flex items-center border border-input rounded-md text-sm">
@@ -207,10 +178,12 @@ function CartPage() {
 
           <button
             onClick={checkout}
-            disabled={loadingCheckout}
-            className="w-full block text-center bg-warning text-warning-foreground font-semibold py-2.5 rounded-md hover:brightness-105 transition disabled:opacity-50"
+            disabled={loadingCheckout || hasOutOfStock}
+            className={`w-full block text-center bg-warning text-warning-foreground font-semibold py-2.5 rounded-none hover:brightness-105 transition disabled:opacity-50 disabled:cursor-not-allowed ${
+              !loadingCheckout && !hasOutOfStock ? "animate-blink-btn" : ""
+            }`}
           >
-            {loadingCheckout ? "Processing..." : "Place Order"}
+            {hasOutOfStock ? "Remove Out of Stock Item" : loadingCheckout ? "Processing..." : "Place Order"}
           </button>
           <p className="text-xs text-discount font-semibold text-center">
             Free shipping on orders above ₹999

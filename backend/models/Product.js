@@ -25,6 +25,8 @@ const productSchema = new mongoose.Schema(
     },
     brand: { type: String },
     age_range: { type: String },
+    stock: { type: Number, default: 100, min: 0 },
+    show_stock: { type: Boolean, default: true },
     in_stock: { type: Boolean, default: true },
     show_in_hero: { type: Boolean, default: false },
     show_in_popup: { type: Boolean, default: false },

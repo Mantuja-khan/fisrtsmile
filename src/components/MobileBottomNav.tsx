@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Home, Grid3x3, ShoppingCart, User, Package } from "lucide-react";
 import { useShop } from "@/store/shop";
+import { useAuth } from "@/store/auth";
 
 export function MobileBottomNav() {
   const { cartCount } = useShop();
+  const { hasPhoneLogin } = useAuth();
   const item =
     "flex flex-col items-center justify-center gap-0.5 text-[11px] flex-1 py-2 text-muted-foreground";
   const active = { className: `${item} text-primary` };
@@ -24,14 +26,15 @@ export function MobileBottomNav() {
             </span>
           )}
         </Link>
-        {/* <Link
-          to="/account"
-          search={{ view: "orders" } as any}
-          className={item}
-          activeProps={active}
-        >
-          <Package className="size-5" /> My Orders
-        </Link> */}
+        {hasPhoneLogin && (
+          <Link
+            to="/my-orders"
+            className={item}
+            activeProps={active}
+          >
+            <Package className="size-5" /> My Orders
+          </Link>
+        )}
         <Link
           to="/account"
           search={{ view: "profile" } as any}

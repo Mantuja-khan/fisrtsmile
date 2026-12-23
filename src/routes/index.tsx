@@ -369,6 +369,36 @@ function HomePage() {
 
       {/* Trust strip */}
 
+      {/* Flash Sale / Sale Area Section */}
+      {offers.length > 0 && (
+        <section className="w-full bg-gradient-to-r from-rose-50 to-orange-50 border-y border-rose-100 py-8 relative overflow-hidden my-4">
+          <div className="container mx-auto px-4">
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <Zap className="size-6 text-rose-600 fill-rose-600 animate-pulse" />
+                <h2 className="font-display text-xl md:text-2xl lg:text-3xl text-rose-950 drop-shadow-sm">
+                  Flash Sale
+                </h2>
+              </div>
+              <Link
+                to="/products"
+                search={{ sale: true } as never}
+                className="text-xs md:text-sm font-semibold text-rose-700 underline hover:opacity-80"
+              >
+                View all →
+              </Link>
+            </div>
+            <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-4 pt-1 snap-x snap-mandatory touch-pan-x">
+              {offers.slice(0, 16).map((p) => (
+                <div key={p.id} className="w-[140px] sm:w-[180px] md:w-[200px] lg:w-[calc((100%-4*1rem)/5)] shrink-0 snap-start">
+                  <ProductCard product={p} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Trending Products Section */}
       {trendingProducts.length > 0 && (
         <section className="w-full bg-gradient-to-r from-orange-50 to-amber-50 border-y border-orange-100 py-8 relative overflow-hidden my-4">

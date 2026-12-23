@@ -420,7 +420,9 @@ function CheckoutPage() {
           <button
             disabled={busy}
             type="submit"
-            className="w-full bg-warning text-warning-foreground font-semibold py-2.5 rounded-md hover:brightness-105 disabled:opacity-60"
+            className={`w-full bg-warning text-warning-foreground font-semibold py-2.5 rounded-none hover:brightness-105 disabled:opacity-60 ${
+              !busy ? "animate-blink-btn" : ""
+            }`}
           >
             {busy ? "Placing order..." : "Place Order"}
           </button>

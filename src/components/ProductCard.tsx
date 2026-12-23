@@ -9,6 +9,8 @@ export function ProductCard({ product }: { product: Product }) {
   const { addToCart, toggleWishlist, isInWishlist } = useShop();
   const wished = isInWishlist(product.id);
   const finalPrice = effectivePrice(product.price, product.offerPct);
+  const availableStock = typeof product.stock === "number" ? Math.max(0, product.stock) : undefined;
+  const isOutOfStock = !product.inStock || (availableStock !== undefined && availableStock <= 0);
 
   // Use useRouterState to safely read search params without throwing on routes
   // that don't define validateSearch (e.g. /product/$id).
@@ -28,20 +30,36 @@ export function ProductCard({ product }: { product: Product }) {
     ? Math.round(((product.mrp - finalPrice) / product.mrp) * 100)
     : 0;
 
-
   return (
-    <div className="product-card group relative bg-white rounded-2xl shadow-[0_2px_16px_rgba(0,0,0,0.08)] flex flex-col overflow-hidden hover:shadow-[0_8px_32px_rgba(0,0,0,0.14)] transition-all duration-300 border border-slate-100 h-full">
+    <div
+      className={`product-card group relative bg-white rounded-none shadow-[0_2px_16px_rgba(0,0,0,0.08)] flex flex-col overflow-hidden hover:shadow-[0_8px_32px_rgba(0,0,0,0.14)] transition-all duration-300 border border-slate-100 h-full ${
+        isOutOfStock ? "brightness-75" : ""
+      }`}
+    >
+      {/* Out of stock dark overlay + 45deg bottom-left to top-right pencil-color text */}
+      {isOutOfStock && (
+        <Link
+          to="/product/$id"
+          params={{ id: product.id }}
+          aria-label={`${product.name} — Out of Stock`}
+          className="absolute inset-0 z-20 bg-black/50 flex items-center justify-center overflow-hidden"
+        >
+          <span className="-rotate-45 text-[#a1a1aa] text-lg sm:text-xl font-black uppercase tracking-widest whitespace-nowrap drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] select-none">
+            Out of Stock
+          </span>
+        </Link>
+      )}
 
       {/* ─── Top Row: Sale badge | Wishlist ─── */}
       <div className="flex items-start justify-between px-2 pt-2 gap-1">
         {/* Sale % badge */}
         <div className="shrink-0 min-w-[44px]">
           {discountPct > 0 ? (
-            <span className="inline-block bg-[#BFDDF0] text-slate-900 text-[9px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 rounded-md shadow-sm tracking-wide whitespace-nowrap">
+            <span className="inline-block bg-[#BFDDF0] text-slate-900 text-[9px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 rounded-none shadow-sm tracking-wide whitespace-nowrap">
               SALE {discountPct}%
             </span>
           ) : product.isSale ? (
-            <span className="inline-block bg-[#BFDDF0] text-slate-900 text-[9px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 rounded-md shadow-sm tracking-wide whitespace-nowrap">
+            <span className="inline-block bg-[#BFDDF0] text-slate-900 text-[9px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 rounded-none shadow-sm tracking-wide whitespace-nowrap">
               ⚡ SALE
             </span>
           ) : (
@@ -56,7 +74,7 @@ export function ProductCard({ product }: { product: Product }) {
             toggleWishlist(product.id);
             toast(wished ? "Removed from wishlist" : "Added to wishlist ❤️");
           }}
-          className="shrink-0 p-0.5 text-gray-300 hover:text-[#DC2626] transition-colors hover:scale-110"
+          className="relative z-30 shrink-0 p-0.5 text-gray-300 hover:text-[#DC2626] transition-colors hover:scale-110"
         >
           <Heart className={`size-4 sm:size-5 ${wished ? "fill-[#DC2626] text-[#DC2626]" : ""}`} />
         </button>
@@ -64,7 +82,7 @@ export function ProductCard({ product }: { product: Product }) {
 
       {/* ─── Product Image ─── */}
       <Link to="/product/$id" params={{ id: product.id }} className="block px-2 pt-1 pb-1">
-        <div className="aspect-square bg-white flex items-center justify-center overflow-hidden rounded-xl relative">
+        <div className="aspect-square bg-white flex items-center justify-center overflow-hidden rounded-none relative">
           <img
             src={resolveImage(product.image)}
             alt={product.name}
@@ -81,13 +99,6 @@ export function ProductCard({ product }: { product: Product }) {
               className="absolute inset-0 w-full h-full object-contain hidden group-hover:block bg-white"
             />
           )}
-          {!product.inStock && (
-            <div className="absolute inset-0 bg-white/70 flex items-center justify-center rounded-xl">
-              <span className="bg-slate-700 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-full tracking-widest shadow">
-                Sold Out
-              </span>
-            </div>
-          )}
         </div>
       </Link>
 
@@ -101,8 +112,6 @@ export function ProductCard({ product }: { product: Product }) {
           <HighlightText text={product.name} highlight={highlightTerm} />
         </Link>
       </div>
-
-
 
       {/* ─── Price + Add to Cart ─── */}
       <div className="mt-auto px-2 pb-2 flex flex-col gap-1">
@@ -128,21 +137,21 @@ export function ProductCard({ product }: { product: Product }) {
 
         {/* Add to Cart button */}
         <button
+          disabled={isOutOfStock}
           onClick={(e) => {
             e.preventDefault();
-            if (product.inStock) {
-              addToCart(product.id);
-              toast.success("Added to cart 🛒");
-            }
+            if (isOutOfStock) return;
+            addToCart(product.id);
+            toast.success("Added to cart 🛒");
           }}
-          className={`w-full flex items-center justify-center gap-1 py-1 sm:py-1.5 text-[9px] sm:text-[11px] font-extrabold uppercase tracking-widest rounded-xl transition-all duration-300 ${
-            product.inStock
+          className={`relative z-30 w-full flex items-center justify-center gap-1 py-1 sm:py-1.5 text-[9px] sm:text-[11px] font-extrabold uppercase tracking-widest rounded-none transition-all duration-300 ${
+            !isOutOfStock
               ? "bg-[#1c4f82] text-white hover:bg-[#163d65] active:scale-95 shadow-sm hover:shadow-md"
-              : "bg-gray-200 text-gray-400 cursor-not-allowed"
+              : "bg-slate-300 text-slate-500 cursor-not-allowed"
           }`}
         >
           <ShoppingCart className="size-3 sm:size-3.5" />
-          {product.inStock ? "Add to Cart" : "Notify Me"}
+          {!isOutOfStock ? "Add to Cart" : "Out of Stock"}
         </button>
       </div>
     </div>

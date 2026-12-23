@@ -58,11 +58,18 @@ function AdminUsers() {
             <div className="flex justify-between items-start mb-3">
               <div>
                 <h3 className="font-bold text-base leading-tight">{u.full_name}</h3>
-                <span
-                  className={`text-[10px] font-bold uppercase tracking-wider mt-0.5 inline-block ${u.role === "admin" ? "text-purple-600" : "text-muted-foreground"}`}
-                >
-                  {u.role}
-                </span>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider inline-block ${u.role === "admin" ? "text-purple-600" : "text-muted-foreground"}`}
+                  >
+                    {u.role}
+                  </span>
+                  {u.unique_id && (
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {u.unique_id}
+                    </span>
+                  )}
+                </div>
               </div>
               {u.isBlocked ? (
                 <span className="px-2 py-0.5 rounded bg-destructive/10 text-destructive text-[10px] font-bold uppercase">

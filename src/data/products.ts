@@ -32,6 +32,8 @@ export type Product = {
   images: string[];
   rating: number;
   ratingCount: number;
+  stock?: number;
+  showStock?: boolean;
   inStock: boolean;
   badge?: string | null;
   ageRange: string;

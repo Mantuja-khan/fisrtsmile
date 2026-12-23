@@ -124,17 +124,31 @@ function AdminDashboardScreen() {
       // Top products generation mapping using actual products data from the database
       const productStats: Record<
         string,
-        { name: string; sold: number; revenue: number; image: string }
+        { name: string; sold: number; revenue: number; image: string; stock: number }
       > = {};
 
       // Initialize with actual database products so real product data is always displayed
+      let totalStockUnits = 0;
+      let lowStockCount = 0;
+      let outOfStockCount = 0;
       products.forEach((p: any) => {
         const name = p.name || "Premium Product";
+        const stockQty =
+          typeof p.stock === "number"
+            ? Math.max(0, p.stock)
+            : p.in_stock
+              ? 100
+              : 0;
+        totalStockUnits += stockQty;
+        if (stockQty === 0 || !p.in_stock) outOfStockCount++;
+        else if (stockQty <= 5) lowStockCount++;
+
         productStats[name] = {
           name,
           sold: 0,
           revenue: 0,
           image: p.images?.[0] || p.image || "",
+          stock: stockQty,
         };
       });
 
@@ -143,7 +157,7 @@ function AdminDashboardScreen() {
           o.items?.forEach((it: any) => {
             const name = it.name || "Premium Toy";
             if (!productStats[name]) {
-              productStats[name] = { name, sold: 0, revenue: 0, image: it.image || "" };
+              productStats[name] = { name, sold: 0, revenue: 0, image: it.image || "", stock: 0 };
             }
             productStats[name].sold += Number(it.quantity || 1);
             productStats[name].revenue += Number(it.price || 0) * Number(it.quantity || 1);
@@ -165,6 +179,9 @@ function AdminDashboardScreen() {
         totalRevenue: totalRevenue,
         totalCustomers: totalRegistered,
         totalProducts: products.length,
+        totalStockUnits,
+        lowStockCount,
+        outOfStockCount,
         salesChartData,
         customerChartData,
         topProducts,
@@ -210,9 +227,9 @@ function AdminDashboardScreen() {
       text: "text-[#16A34A]",
     },
     {
-      title: "Total Products",
-      value: stats?.totalProducts.toLocaleString("en-IN") || "0",
-      trend: "+5.3% from last week",
+      title: "Total Stock",
+      value: `${(stats?.totalStockUnits ?? 0).toLocaleString("en-IN")} units`,
+      trend: `${stats?.lowStockCount || 0} low · ${stats?.outOfStockCount || 0} out of stock`,
       icon: Package,
       bg: "bg-[#FFEDD5]",
       text: "text-[#EA580C]",
@@ -381,7 +398,12 @@ function AdminDashboardScreen() {
                     />
                     <div className="min-w-0">
                       <h4 className="font-bold text-sm text-slate-800 truncate">{item.name}</h4>
-                      <span className="text-xs text-slate-400 font-medium">{item.sold} sold</span>
+                      <span className="text-xs text-slate-400 font-medium">
+                        {item.sold} sold ·{" "}
+                        <span className={item.stock <= 5 ? "text-rose-600 font-bold" : "text-emerald-600 font-semibold"}>
+                          {item.stock} in stock
+                        </span>
+                      </span>
                     </div>
                   </div>
                   <div className="text-right shrink-0">

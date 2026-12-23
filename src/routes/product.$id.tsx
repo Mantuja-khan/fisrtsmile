@@ -21,6 +21,8 @@ import {
   Eye,
 } from "lucide-react";
 import { toast } from "sonner";
+import { initiateShiprocketCheckout } from "@/utils/shiprocketCheckout";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export const Route = createFileRoute("/product/$id")({
   head: () => ({
@@ -39,6 +41,7 @@ function ProductPage() {
   // ── All hooks must be called unconditionally at the top (Rules of Hooks) ──
   const [activeImg, setActiveImg] = useState(0);
   const [qty, setQty] = useState(1);
+  const [buyingNow, setBuyingNow] = useState(false);
   const [isEnlarged, setIsEnlarged] = useState(false);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const recentScrollRef = useRef<HTMLDivElement>(null);
@@ -70,8 +73,83 @@ function ProductPage() {
   // ── Conditional early returns AFTER all hooks ──
   if (isLoading) {
     return (
-      <div className="container mx-auto px-4 py-20 text-center text-muted-foreground">
-        Loading product...
+      <div className="container mx-auto px-4 py-4 md:py-6" aria-busy="true" aria-label="Loading product">
+        <div className="grid md:grid-cols-[1fr_1.4fr] gap-6">
+          {/* Left column: Gallery + Desktop CTA skeletons */}
+          <div>
+            <div className="flex flex-col md:flex-row gap-3">
+              <div className="hidden md:flex md:flex-col gap-2 order-1">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="size-16 rounded-md bg-slate-200/80" />
+                ))}
+              </div>
+              <div className="flex-1 order-1 md:order-2">
+                <Skeleton className="aspect-square w-full rounded-none bg-slate-200/80" />
+              </div>
+              <div className="flex md:hidden gap-2 order-2 justify-center">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="size-14 rounded-md bg-slate-200/80" />
+                ))}
+              </div>
+            </div>
+            <div className="hidden md:flex gap-3 mt-4">
+              <Skeleton className="flex-1 h-12 rounded-none bg-slate-200/80" />
+              <Skeleton className="flex-1 h-12 rounded-none bg-slate-200/80" />
+            </div>
+          </div>
+
+          {/* Right column: Product details skeleton */}
+          <div className="space-y-4">
+            <Skeleton className="h-3.5 w-28 bg-slate-200/80" />
+            <div className="space-y-2">
+              <Skeleton className="h-7 w-4/5 bg-slate-200/80" />
+              <Skeleton className="h-7 w-1/2 bg-slate-200/80" />
+            </div>
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-5 w-14 rounded bg-slate-200/80" />
+              <Skeleton className="h-4 w-24 bg-slate-200/80" />
+            </div>
+            <div className="flex items-baseline gap-3 pt-1">
+              <Skeleton className="h-9 w-28 bg-slate-200/80" />
+              <Skeleton className="h-5 w-20 bg-slate-200/80" />
+              <Skeleton className="h-5 w-16 bg-slate-200/80" />
+            </div>
+            <Skeleton className="h-3.5 w-48 bg-slate-200/80" />
+
+            <div className="space-y-2 pt-2">
+              <Skeleton className="h-5 w-24 bg-slate-200/80" />
+              <Skeleton className="h-4 w-full bg-slate-200/80" />
+              <Skeleton className="h-4 w-11/12 bg-slate-200/80" />
+              <Skeleton className="h-4 w-3/4 bg-slate-200/80" />
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-2">
+              <Skeleton className="h-3.5 w-28 bg-slate-200/80" />
+              <div className="grid grid-cols-2 gap-4">
+                <Skeleton className="h-5 w-full bg-slate-200/80" />
+                <Skeleton className="h-5 w-full bg-slate-200/80" />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <Skeleton className="h-5 w-16 bg-slate-200/80" />
+              <Skeleton className="h-9 w-28 bg-slate-200/80" />
+              <Skeleton className="h-5 w-20 ml-auto bg-slate-200/80" />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-4">
+              {[0, 1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-10 rounded-lg bg-slate-200/80" />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile bottom bar skeleton */}
+        <div className="md:hidden fixed bottom-[56px] inset-x-0 z-30 bg-white border-t border-slate-200 p-2 flex gap-2">
+          <Skeleton className="flex-1 h-12 rounded-none bg-slate-200/80" />
+          <Skeleton className="flex-1 h-12 rounded-none bg-slate-200/80" />
+        </div>
       </div>
     );
   }
@@ -87,6 +165,8 @@ function ProductPage() {
   }
 
   const wished = isInWishlist(product.id);
+  const availableStock = typeof product.stock === "number" ? Math.max(0, product.stock) : undefined;
+  const isAvailable = product.inStock && (availableStock === undefined || availableStock > 0);
   const finalPrice = product.price;
   const off = discountPct(product.price, product.mrp);
   const related = products
@@ -99,6 +179,29 @@ function ProductPage() {
 
   const scrollRecent = (dir: "left" | "right") => {
     recentScrollRef.current?.scrollBy({ left: dir === "left" ? -300 : 300, behavior: "smooth" });
+  };
+
+  const handleBuyNow = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (buyingNow || !isAvailable) return;
+    addToCart(product.id, qty);
+    setBuyingNow(true);
+    const toastId = toast.loading("Initiating checkout...");
+    try {
+      await initiateShiprocketCheckout(e.nativeEvent, [
+        {
+          variant_id: product.shiprocketVariantId || product.id,
+          quantity: qty,
+        },
+      ]);
+      toast.dismiss(toastId);
+    } catch (err: any) {
+      toast.dismiss(toastId);
+      console.error("Buy Now checkout error:", err);
+      toast.error(err?.response?.data?.message || err?.message || "Failed to initiate checkout");
+    } finally {
+      setBuyingNow(false);
+    }
   };
 
   return (
@@ -121,7 +224,9 @@ function ProductPage() {
             {/* Main image — top on mobile, right on desktop */}
             <div className="flex-1 order-1 md:order-2">
               <div
-                className="aspect-square rounded-xl overflow-hidden bg-muted group cursor-zoom-in"
+                className={`relative aspect-square rounded-none overflow-hidden bg-muted group cursor-zoom-in ${
+                  !isAvailable ? "brightness-75" : ""
+                }`}
                 onClick={() => setIsEnlarged(true)}
               >
                 <img
@@ -129,6 +234,13 @@ function ProductPage() {
                   alt={product.name}
                   className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-110"
                 />
+                {!isAvailable && (
+                  <div className="pointer-events-none absolute inset-0 bg-black/50 flex items-center justify-center overflow-hidden">
+                    <span className="-rotate-45 text-[#a1a1aa] text-2xl sm:text-3xl font-black uppercase tracking-widest whitespace-nowrap drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] select-none">
+                      Out of Stock
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
             {/* Thumbnails row — shown below main image on mobile only */}
@@ -147,51 +259,23 @@ function ProductPage() {
           <div className="hidden md:flex gap-3 mt-4">
             <button
               onClick={() => {
+                if (!isAvailable) return;
                 addToCart(product.id, qty);
                 toast.success("Added to cart");
               }}
-              disabled={!product.inStock}
-              className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-md bg-secondary text-secondary-foreground font-semibold hover:brightness-105 disabled:opacity-50"
+              disabled={!isAvailable}
+              className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-none bg-secondary text-secondary-foreground font-semibold hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <ShoppingCart className="size-4" /> Add to Cart
+              <ShoppingCart className="size-4" /> {isAvailable ? "Add to Cart" : "Out of Stock"}
             </button>
             <button
-              onClick={async (e) => {
-                addToCart(product.id, qty);
-                e.preventDefault();
-                try {
-                  const toastId = toast.loading("Initiating checkout...");
-                  const { default: api } = await import("@/services/api");
-                  const payload = {
-                    cartData: {
-                      items: [{
-                        variant_id: product.shiprocketVariantId || product.id,
-                        quantity: qty,
-                      }],
-                    },
-                    redirectUrl: "https://trivoxotoys.com/order-success",
-                    timestamp: new Date().toISOString(),
-                  };
-                  const res = await api.post("/shiprocket/checkout-token", payload);
-                  const redirectUrl = res.data?.redirectUrl || res.data?.result?.redirectUrl || res.data?.redirect_url || res.data?.result?.redirect_url;
-                  toast.dismiss(toastId);
-                  if (redirectUrl) {
-                    window.location.href = redirectUrl;
-                    return;
-                  }
-                  const token = res.data?.token || res.data?.result?.token;
-                  if (!token) throw new Error("No token returned");
-                  const headless = (window as any).HeadlessCheckout;
-                  if (headless) headless.addToCart(e.nativeEvent, token, { fallbackUrl: "https://trivoxotoys.com/cart" });
-                } catch (err) {
-                  toast.dismiss();
-                  toast.error("Failed to initiate checkout");
-                }
-              }}
-              disabled={!product.inStock}
-              className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-md bg-warning text-warning-foreground font-semibold hover:brightness-105 disabled:opacity-50"
+              onClick={handleBuyNow}
+              disabled={!isAvailable || buyingNow}
+              className={`flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-none bg-warning text-warning-foreground font-semibold hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed ${
+                isAvailable && !buyingNow ? "animate-blink-btn" : ""
+              }`}
             >
-              <Zap className="size-4" /> Buy Now
+              <Zap className="size-4" /> {!isAvailable ? "Out of Stock" : buyingNow ? "Opening..." : "Buy Now"}
             </button>
           </div>
         </div>
@@ -236,8 +320,14 @@ function ProductPage() {
               <Countdown deadline={product.offerExpiresAt} />
             </div>
           )}
-          <div className="text-xs text-discount font-semibold mt-1">
-            {product.inStock ? "In stock · Ships within 24 hours" : "Out of stock"}
+          <div className={`text-xs font-semibold mt-1 ${!isAvailable ? "text-rose-600" : availableStock !== undefined && availableStock <= 5 && product.showStock !== false ? "text-amber-600" : "text-discount"}`}>
+            {!isAvailable
+              ? "Out of stock"
+              : product.showStock !== false && availableStock !== undefined
+                ? availableStock <= 5
+                  ? `Only ${availableStock} left in stock · Ships within 24 hours`
+                  : `In stock (${availableStock} available) · Ships within 24 hours`
+                : "In stock · Ships within 24 hours"}
           </div>
 
           <div className="mt-4">
@@ -294,7 +384,17 @@ function ProductPage() {
                 −
               </button>
               <span className="px-3 w-10 text-center">{qty}</span>
-              <button onClick={() => setQty(qty + 1)} className="px-3 py-1.5">
+              <button
+                onClick={() => {
+                  if (availableStock !== undefined && qty >= availableStock) {
+                    toast.error(`Only ${availableStock} available in stock`);
+                    return;
+                  }
+                  setQty(qty + 1);
+                }}
+                disabled={!isAvailable || (availableStock !== undefined && qty >= availableStock)}
+                className="px-3 py-1.5 disabled:opacity-40"
+              >
                 +
               </button>
             </div>
@@ -352,51 +452,23 @@ function ProductPage() {
       <div className="md:hidden fixed bottom-[56px] inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg p-2 flex gap-2">
         <button
           onClick={() => {
+            if (!isAvailable) return;
             addToCart(product.id, qty);
             toast.success("Added to cart");
           }}
-          disabled={!product.inStock}
-          className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-md bg-secondary text-secondary-foreground font-semibold disabled:opacity-50"
+          disabled={!isAvailable}
+          className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-none bg-secondary text-secondary-foreground font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <ShoppingCart className="size-4" /> Add
+          <ShoppingCart className="size-4" /> {isAvailable ? "Add" : "Out of Stock"}
         </button>
         <button
-          onClick={async (e) => {
-            addToCart(product.id, qty);
-            e.preventDefault();
-            try {
-              const toastId = toast.loading("Initiating checkout...");
-              const { default: api } = await import("@/services/api");
-              const payload = {
-                cartData: {
-                  items: [{
-                    variant_id: product.shiprocketVariantId || product.id,
-                    quantity: qty,
-                  }],
-                },
-                redirectUrl: "https://trivoxotoys.com/order-success",
-                timestamp: new Date().toISOString(),
-              };
-              const res = await api.post("/shiprocket/checkout-token", payload);
-              const redirectUrl = res.data?.redirectUrl || res.data?.result?.redirectUrl || res.data?.redirect_url || res.data?.result?.redirect_url;
-              toast.dismiss(toastId);
-              if (redirectUrl) {
-                window.location.href = redirectUrl;
-                return;
-              }
-              const token = res.data?.token || res.data?.result?.token;
-              if (!token) throw new Error("No token returned");
-              const headless = (window as any).HeadlessCheckout;
-              if (headless) headless.addToCart(e.nativeEvent, token, { fallbackUrl: "https://trivoxotoys.com/cart" });
-            } catch (err) {
-              toast.dismiss();
-              toast.error("Failed to initiate checkout");
-            }
-          }}
-          disabled={!product.inStock}
-          className="flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-md bg-warning text-warning-foreground font-semibold disabled:opacity-50"
+          onClick={handleBuyNow}
+          disabled={!isAvailable || buyingNow}
+          className={`flex-1 inline-flex items-center justify-center gap-2 py-3 rounded-none bg-warning text-warning-foreground font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
+            isAvailable && !buyingNow ? "animate-blink-btn" : ""
+          }`}
         >
-          <Zap className="size-4" /> Buy Now
+          <Zap className="size-4" /> {!isAvailable ? "Out of Stock" : buyingNow ? "Opening..." : "Buy Now"}
         </button>
       </div>
 

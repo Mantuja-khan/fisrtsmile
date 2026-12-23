@@ -36,7 +36,7 @@ export function Header() {
   const navigate = useNavigate();
   const { cartCount } = useShop();
 
-  const { user, signOut } = useAuth();
+  const { user, hasPhoneLogin, signOut } = useAuth();
   const { data: categories = [] } = useCategories();
   const { data: products = [] } = useProducts();
 
@@ -496,13 +496,15 @@ export function Header() {
               Coupons
             </Link> */}
 
-            {/* <Link
-              to="/my-orders"
-              className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold uppercase tracking-wider text-slate-800 hover:bg-white/40 hover:text-slate-950 transition-all"
-            >
-              <Package className="size-3.5 shrink-0" />
-              My Orders
-            </Link> */}
+            {hasPhoneLogin && (
+              <Link
+                to="/my-orders"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold uppercase tracking-wider text-slate-800 hover:bg-white/40 hover:text-slate-950 transition-all"
+              >
+                <Package className="size-3.5 shrink-0" />
+                My Orders
+              </Link>
+            )}
           </nav>
         </div>
       </div>
@@ -627,13 +629,15 @@ export function Header() {
                 Coupons
               </Link> */}
 
-              {/* <Link
-                to="/my-orders"
-                className="p-4 border-b border-slate-100    text-slate-800"
-                onClick={() => setMobileMenuOpen(false)}
-              >
-                My Orders
-              </Link> */}
+              {hasPhoneLogin && (
+                <Link
+                  to="/my-orders"
+                  className="p-4 border-b border-slate-100    text-slate-800"
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  My Orders
+                </Link>
+              )}
 
               <Link
                 to="/about"

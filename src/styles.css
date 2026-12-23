@@ -246,6 +246,23 @@
     animation: pulse-ring 2s ease-out infinite;
   }
 
+  @keyframes blink-btn {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+      box-shadow: 0 0 0 0 oklch(0.82 0.17 75 / 0.75);
+    }
+    50% {
+      opacity: 0.72;
+      transform: scale(1.015);
+      box-shadow: 0 0 0 10px oklch(0.82 0.17 75 / 0);
+    }
+  }
+  .animate-blink-btn {
+    animation: blink-btn 1.3s ease-in-out infinite;
+  }
+
   .font-display {
     font-family: "Cinzel", serif;
     font-weight: 700;

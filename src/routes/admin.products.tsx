@@ -39,6 +39,8 @@ type ProductRow = {
   images: string[];
   rating: number;
   rating_count: number;
+  stock?: number;
+  show_stock?: boolean;
   in_stock: boolean;
   badge: string | null;
   brand: string | null;
@@ -62,6 +64,9 @@ function AdminProducts() {
   const [uploading, setUploading] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<string>("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
+  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [savingStockId, setSavingStockId] = useState<string | null>(null);
 
   const [excelImporting, setExcelImporting] = useState(false);
   const [importProgress, setImportProgress] = useState("");
@@ -494,6 +499,10 @@ function AdminProducts() {
                 height: parsedHeight,
                 category: matchedCat ? matchedCat._id : null,
                 categoryName: displayCatName || "None",
+                stock: (() => {
+                  const sVal = cleanNum(getVal(r, ["stock", "stockqty", "quantity", "qty"]));
+                  return Number.isFinite(sVal) && sVal >= 0 ? Math.floor(sVal) : undefined;
+                })(),
                 in_stock: parseBool(getVal(r, ["instock", "stock", "available"]), true),
                 show_in_hero: parseBool(getVal(r, ["showinhero", "hero", "banner"]), false),
                 is_sale: parseBool(
@@ -559,6 +568,7 @@ function AdminProducts() {
           length: row.length,
           breadth: row.breadth,
           height: row.height,
+          stock: row.stock,
           in_stock: row.in_stock,
           show_in_hero: row.show_in_hero,
           is_sale: row.is_sale,
@@ -629,6 +639,28 @@ function AdminProducts() {
     qc.invalidateQueries({ queryKey: ["products"] });
   };
 
+  const getProductStock = (p: ProductRow) =>
+    typeof p.stock === "number" ? Math.max(0, p.stock) : p.in_stock ? 100 : 0;
+
+  const updateStock = async (p: ProductRow, nextStock: number) => {
+    const cleanStock = Math.max(0, Math.floor(nextStock));
+    setSavingStockId(p._id);
+    try {
+      await api.put(`/products/${p._id}/stock`, { stock: cleanStock });
+      toast.success(`Stock updated to ${cleanStock} for ${p.name}`);
+      setStockDrafts((prev) => {
+        const next = { ...prev };
+        delete next[p._id];
+        return next;
+      });
+      invalidate();
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || "Failed to update stock");
+    } finally {
+      setSavingStockId(null);
+    }
+  };
+
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget as HTMLFormElement);
@@ -651,6 +683,8 @@ function AdminProducts() {
       badge: fd.getAll("badge").filter(Boolean).join(",") || null,
       brand: (fd.get("brand") as string) || null,
       age_range: fd.getAll("age_range").filter(Boolean).join(","),
+      stock: fd.get("stock") !== "" && fd.get("stock") !== null ? Math.max(0, Math.floor(Number(fd.get("stock")))) : 0,
+      show_stock: fd.get("show_stock") === "on",
       in_stock: fd.get("in_stock") === "on",
       show_in_hero: fd.get("show_in_hero") === "on",
       is_sale: fd.get("is_sale") === "on",
@@ -1103,7 +1137,20 @@ function AdminProducts() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div>
+                <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                  Stock Quantity
+                </label>
+                <input
+                  name="stock"
+                  type="number"
+                  min={0}
+                  defaultValue={editing ? getProductStock(editing) : 100}
+                  placeholder="e.g. 50"
+                  className="w-36 px-3 py-2 text-sm border border-input rounded font-semibold"
+                />
+              </div>
               <label className="flex items-center gap-2 text-sm cursor-pointer mt-4">
                 <input
                   type="checkbox"
@@ -1112,6 +1159,15 @@ function AdminProducts() {
                   className="size-4"
                 />{" "}
                 In stock
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer mt-4 text-slate-700 font-medium">
+                <input
+                  type="checkbox"
+                  name="show_stock"
+                  defaultChecked={editing?.show_stock ?? true}
+                  className="size-4"
+                />{" "}
+                Show available quantity to customers
               </label>
               <label className="flex items-center gap-2 text-sm cursor-pointer mt-4 text-emerald-600 font-medium">
                 <input
@@ -1205,22 +1261,88 @@ function AdminProducts() {
         </form>
       )}
 
-      {products.length > 0 && (
-        <div className="flex items-center gap-2 mb-2 px-1">
-          <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              className="size-4 rounded accent-primary cursor-pointer"
-              checked={selectedIds.length === products.length}
-              onChange={toggleAll}
-            />
-            Select All
-          </label>
-        </div>
-      )}
+      {products.length > 0 && (() => {
+        const totalUnits = products.reduce((sum, item) => sum + getProductStock(item), 0);
+        const lowCount = products.filter((item) => {
+          const s = getProductStock(item);
+          return s > 0 && s <= 5;
+        }).length;
+        const outCount = products.filter((item) => getProductStock(item) === 0 || !item.in_stock).length;
+
+        return (
+          <div className="bg-surface border border-border rounded-xl p-3.5 mb-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
+                Products: {products.length}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                Total Stock: {totalUnits.toLocaleString("en-IN")} units
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 font-bold">
+                Low Stock (≤5): {lowCount}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold">
+                Out of Stock: {outCount}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex bg-slate-100 rounded-lg p-0.5 text-xs font-bold">
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "low", label: "Low Stock" },
+                    { id: "out", label: "Out of Stock" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStockFilter(tab.id)}
+                    className={`px-2.5 py-1 rounded-md transition ${
+                      stockFilter === tab.id
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none pl-2">
+                <input
+                  type="checkbox"
+                  className="size-4 rounded accent-primary cursor-pointer"
+                  checked={selectedIds.length === products.length}
+                  onChange={toggleAll}
+                />
+                Select All
+              </label>
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="grid gap-3 md:gap-4 sm:grid-cols-2 lg:grid-cols-1">
-        {products.map((p) => (
+        {products
+          .filter((p) => {
+            const s = getProductStock(p);
+            if (stockFilter === "low") return s > 0 && s <= 5;
+            if (stockFilter === "out") return s === 0 || !p.in_stock;
+            return true;
+          })
+          .map((p) => {
+            const currentStock = getProductStock(p);
+            const draftVal = stockDrafts[p._id] ?? String(currentStock);
+            const stockBadgeClass =
+              currentStock === 0 || !p.in_stock
+                ? "bg-rose-50 text-rose-700 border-rose-200"
+                : currentStock <= 5
+                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                  : "bg-emerald-50 text-emerald-700 border-emerald-200";
+
+            return (
           <div
             key={p._id}
             className="bg-surface sm:bg-transparent lg:bg-surface border sm:border-transparent lg:border-0 p-4 lg:p-4 flex flex-col lg:flex-row lg:items-center gap-4 hover:bg-muted/30 transition rounded-xl lg:rounded-none border-border lg:border-b lg:last:border-b-0 relative"
@@ -1252,27 +1374,73 @@ function AdminProducts() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="font-bold text-sm md:text-base line-clamp-1">{p.name}</div>
-                <div className="text-xs md:text-sm text-muted-foreground mt-0.5">
+                <div className="text-xs md:text-sm text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-bold text-foreground">
                     ₹{Number(p.price).toLocaleString("en-IN")}
                   </span>
-                  <span className="mx-1.5 opacity-50">/</span>
+                  <span className="opacity-50">/</span>
                   <span className="line-through">₹{Number(p.mrp).toLocaleString("en-IN")}</span>
-                  <br className="lg:hidden" />
-                  <span className="lg:ml-2 text-success font-bold">{p.offer_pct}% OFF</span>
-                  {!p.in_stock && (
-                    <span className="ml-2 text-destructive font-bold uppercase text-[10px]">
-                      · Sold Out
-                    </span>
-                  )}
+                  <span className="text-success font-bold">{p.offer_pct}% OFF</span>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase ${stockBadgeClass}`}>
+                    {currentStock === 0 || !p.in_stock ? "Out of Stock (0)" : `Available: ${currentStock} pcs`}
+                  </span>
                   {p.is_sale && (
-                    <span className="ml-2 bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase text-[9px]">
+                    <span className="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase text-[9px]">
                       Flash / Sale Area
                     </span>
                   )}
                 </div>
               </div>
             </div>
+
+            {/* Inline Quick Stock Control */}
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 w-fit">
+              <span className="text-[10px] font-bold uppercase text-slate-500 mr-0.5">Stock</span>
+              <button
+                type="button"
+                disabled={savingStockId === p._id || currentStock <= 0}
+                onClick={() => updateStock(p, currentStock - 1)}
+                className="size-6 rounded bg-white border border-slate-200 font-bold text-xs hover:bg-slate-100 disabled:opacity-40"
+                title="Decrease stock by 1"
+              >
+                −
+              </button>
+              <input
+                type="number"
+                min={0}
+                value={draftVal}
+                onChange={(e) =>
+                  setStockDrafts((prev) => ({ ...prev, [p._id]: e.target.value }))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    updateStock(p, Number(draftVal));
+                  }
+                }}
+                className="w-14 text-center text-xs font-bold bg-white border border-slate-200 rounded py-1 outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                disabled={savingStockId === p._id}
+                onClick={() => updateStock(p, currentStock + 1)}
+                className="size-6 rounded bg-white border border-slate-200 font-bold text-xs hover:bg-slate-100 disabled:opacity-40"
+                title="Increase stock by 1"
+              >
+                +
+              </button>
+              {stockDrafts[p._id] !== undefined && Number(draftVal) !== currentStock && (
+                <button
+                  type="button"
+                  disabled={savingStockId === p._id}
+                  onClick={() => updateStock(p, Number(draftVal))}
+                  className="px-2 py-1 rounded bg-primary text-primary-foreground text-[10px] font-bold hover:brightness-110 disabled:opacity-40"
+                >
+                  {savingStockId === p._id ? "..." : "Save"}
+                </button>
+              )}
+            </div>
+
             <div className="flex items-center gap-1 border-t lg:border-0 pt-2 lg:pt-0 mt-auto lg:mt-0 justify-between lg:justify-end">
               <div className="flex items-center gap-1">
                 <div className="relative">
@@ -1354,7 +1522,8 @@ function AdminProducts() {
               </div>
             </div>
           </div>
-        ))}
+            );
+          })}
         {products.length === 0 && (
           <div className="p-12 text-center text-sm text-muted-foreground">
             Your store is currently empty

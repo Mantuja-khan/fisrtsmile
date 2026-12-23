@@ -23,6 +23,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { redirectToPayU } from "@/utils/payu";
+import { resolveImage } from "@/data/products";
 import { useAuth } from "@/store/auth";
 import api from "@/services/api";
 import { toast } from "sonner";
@@ -71,7 +72,7 @@ const loginSchema = z.object({
 });
 
 function AccountPage() {
-  const { user, isAdmin, signOut, loading } = useAuth();
+  const { user, isAdmin, hasPhoneLogin, signOut, loading } = useAuth();
   const navigate = useNavigate();
   const { view: searchView } = Route.useSearch();
   const [view, setView] = useState<
@@ -83,6 +84,12 @@ function AccountPage() {
       setView(searchView as any);
     }
   }, [searchView]);
+
+  useEffect(() => {
+    if (!hasPhoneLogin && view === "orders") {
+      setView("profile");
+    }
+  }, [hasPhoneLogin, view]);
 
   if (loading) {
     return (
@@ -109,35 +116,44 @@ function AccountPage() {
                   <h2 className="font-extrabold text-[15px] text-slate-800 leading-tight truncate">
                     {name}
                   </h2>
-                  <p className="text-xs text-slate-400 font-medium truncate mt-0.5">{user.email}</p>
+                  <p className="text-xs text-slate-400 font-medium truncate mt-0.5">
+                    {user.phone ? `+91 ${user.phone}` : user.email}
+                  </p>
+                  <span className="inline-block mt-1.5 px-2 py-0.5 rounded bg-slate-100 border border-slate-200/80 text-[10px] font-mono font-bold text-slate-700">
+                    ID: {user.unique_id || user._id}
+                  </span>
                 </div>
               </div>
 
               {/* Side Nav Navigation Block */}
               <div className="bg-white rounded-2xl py-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)] border border-slate-100 flex flex-col">
-                {/* Isolated Top Nav: My Orders */}
-                <div className="px-3">
-                  <button
-                    onClick={() => setView("orders")}
-                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl font-semibold text-sm transition ${
-                      view === "orders"
-                        ? "bg-[#BFDDF0]/40 text-slate-900 border border-[#BFDDF0]/60 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-[#BFDDF0]/10"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <Package
-                        className={`w-[18px] h-[18px] ${view === "orders" ? "text-slate-900" : "text-slate-400"}`}
-                      />
-                      <span>My Orders</span>
+                {hasPhoneLogin && (
+                  <>
+                    {/* Isolated Top Nav: My Orders */}
+                    <div className="px-3">
+                      <button
+                        onClick={() => setView("orders")}
+                        className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl font-semibold text-sm transition ${
+                          view === "orders"
+                            ? "bg-[#BFDDF0]/40 text-slate-900 border border-[#BFDDF0]/60 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900 hover:bg-[#BFDDF0]/10"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Package
+                            className={`w-[18px] h-[18px] ${view === "orders" ? "text-slate-900" : "text-slate-400"}`}
+                          />
+                          <span>My Orders</span>
+                        </div>
+                        <ChevronRight
+                          className={`w-4 h-4 ${view === "orders" ? "text-slate-900" : "text-slate-300"}`}
+                        />
+                      </button>
                     </div>
-                    <ChevronRight
-                      className={`w-4 h-4 ${view === "orders" ? "text-slate-900" : "text-slate-300"}`}
-                    />
-                  </button>
-                </div>
 
-                <div className="border-b border-slate-100/70 my-3"></div>
+                    <div className="border-b border-slate-100/70 my-3"></div>
+                  </>
+                )}
 
                 {/* Group 1: Account Settings */}
                 <div className="px-6 pb-1.5">
@@ -342,6 +358,28 @@ function ProfileDetailsEngine() {
       </div>
 
       <form onSubmit={save} className="max-w-2xl space-y-7">
+        {/* Field: Unique User ID */}
+        <div className="space-y-2">
+          <div className="flex flex-col gap-0.5">
+            <label className="text-xs font-bold text-slate-800">Unique Customer ID</label>
+            <span className="text-[11px] text-slate-400 font-medium">
+              Your private account identifier — your orders are tied strictly to this ID.
+            </span>
+          </div>
+          <div className="relative flex items-center">
+            <Shield className="absolute left-4 w-4 h-4 text-slate-400 pointer-events-none" />
+            <input
+              value={user?.unique_id || user?._id || ""}
+              disabled
+              readOnly
+              className="w-full pl-11 pr-24 py-3 text-sm bg-slate-50/80 border border-slate-200/80 rounded-xl text-slate-700 font-mono font-bold outline-none cursor-not-allowed"
+            />
+            <span className="absolute right-3 bg-[#BFDDF0]/40 text-slate-800 font-bold text-[10px] px-2 py-0.5 rounded-md uppercase tracking-wide">
+              Unique ID
+            </span>
+          </div>
+        </div>
+
         {/* Field: Full Name */}
         <div className="space-y-2">
           <div className="flex flex-col gap-0.5">
@@ -483,7 +521,9 @@ function ProfileDetailsEngine() {
    ======================================================================= */
 type MyOrder = {
   _id: string;
+  db_id?: string;
   order_number: string;
+  fastrr_order_id?: string | null;
   status:
     | "placed"
     | "processing"
@@ -494,6 +534,7 @@ type MyOrder = {
     | "returned";
   total: number;
   createdAt: string;
+  edd?: string | null;
   payment_method: string;
   isPaid?: boolean;
   refund_status?: string;
@@ -501,7 +542,7 @@ type MyOrder = {
 };
 
 function MyOrdersEngine() {
-  const { user } = useAuth();
+  const { user, hasPhoneLogin } = useAuth();
   const [orders, setOrders] = useState<MyOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -532,48 +573,70 @@ function MyOrdersEngine() {
   };
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user || !hasPhoneLogin) {
+      setOrders([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
-      let srOrders: any[] = [];
-      if (user.phone) {
-        try {
-          const { data: srData } = await api.post("/shiprocket/order-list", {
-            phone: user.phone,
-            page: 1,
-            per_page: 50,
-          });
-          srOrders = Array.isArray(srData)
-            ? srData
-            : srData?.data?.orders || srData?.orders || srData?.data || [];
-        } catch {
-          // Ignore fetch errors
-        }
-      }
+      const { data: srData } = await api.post("/shiprocket/order-list", {
+        status: "SUCCESS",
+        limit: 200,
+        page: 0,
+      });
+      const srOrders: any[] = Array.isArray(srData)
+        ? srData
+        : srData?.orders || srData?.data?.orders || srData?.data || [];
 
       const mapped = srOrders.map((sr: any) => {
         const ref =
+          sr.db_order_number ||
+          sr.order_number ||
           sr.channel_order_id ||
           sr.reference_number ||
           sr.order_id?.toString() ||
+          sr._id?.toString() ||
           "SR-" + Date.now();
 
-        const mappedItems = (sr.products || sr.items || sr.line_items || []).map((p: any) => ({
+        const mappedItems = (sr.items || sr.cart_data?.items || sr.products || sr.line_items || []).map((p: any) => ({
           name: p.name || p.title || "Toy Product",
           quantity: Number(p.quantity || p.qty || 1),
           price: Number(p.price || 0),
           image: p.image || p.image_url || p.image_src || "https://placehold.co/80x80?text=Toy",
-          product: p.product_id || p.sku || "",
+          product: p.product_id || p.variant_id || p.sku || "",
         }));
 
+        const rawStatus = sr.db_status || sr.status || sr.current_status || "placed";
+        const mappedStatus =
+          String(rawStatus).toUpperCase() === "SUCCESS"
+            ? "processing"
+            : String(rawStatus).toUpperCase() === "FAILED"
+              ? "cancelled"
+              : mapShiprocketStatus(rawStatus);
+
+        const paymentStatus = sr.payment_status || (sr.isPaid ? "Success" : "Pending");
         return {
-          _id: sr.order_id?.toString() || sr.channel_order_id || ref,
-          order_number: ref,
-          status: mapShiprocketStatus(sr.status || sr.current_status || "placed") as MyOrder["status"],
-          total: Number(sr.total || sr.total_price || sr.order_total || mappedItems.reduce((acc: number, item: any) => acc + (item.price * item.quantity), 0)),
-          createdAt: sr.created_at || sr.date || new Date().toISOString(),
-          payment_method: sr.payment_method || sr.payment_type || "COD",
-          isPaid: sr.is_paid || (sr.payment_status && sr.payment_status.toLowerCase() === "paid") || false,
+          _id: String(sr.order_id || sr._id || ref),
+          db_id: sr.db_id || (sr.source_type === "store" ? String(sr._id) : undefined),
+          order_number: String(ref),
+          fastrr_order_id: sr.fastrr_order_id || null,
+          status: mappedStatus as MyOrder["status"],
+          total: Number(
+            sr.total_amount_payable ??
+              sr.total ??
+              sr.total_price ??
+              sr.order_total ??
+              mappedItems.reduce((acc: number, item: any) => acc + item.price * item.quantity, 0),
+          ),
+          createdAt: sr.order_created_date || sr.createdAt || sr.created_at || sr.date || new Date().toISOString(),
+          edd: sr.edd || null,
+          payment_method: sr.payment_type || sr.payment_method || "PREPAID",
+          isPaid:
+            Boolean(sr.isPaid) ||
+            Boolean(sr.is_paid) ||
+            String(paymentStatus).toLowerCase() === "success" ||
+            String(paymentStatus).toLowerCase() === "paid",
           items: mappedItems,
         };
       });
@@ -584,17 +647,21 @@ function MyOrdersEngine() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user?._id, hasPhoneLogin]);
 
   useEffect(() => {
+    setOrders([]);
     load();
   }, [load]);
 
   const cancel = async (id: string) => {
-    if (!confirm("Cancel this order? This cannot be undone.")) return;
+    if (!confirm("Cancel this order? Stock will be restored and this cannot be undone.")) return;
     setCancellingId(id);
     try {
-      await api.put(`/orders/${id}/cancel`);
+      await api.post("/shiprocket/cancel-order", {
+        order_id: id,
+        reason: "Cancelled by customer from Account",
+      });
       toast.success("Order cancelled successfully.");
       load();
     } catch (error: any) {
@@ -625,6 +692,25 @@ function MyOrdersEngine() {
     return (
       <div className="p-16 text-center text-slate-400 font-medium">Loading your orders...</div>
     );
+
+  if (!user || !hasPhoneLogin) {
+    return (
+      <div className="p-16 text-center max-w-sm mx-auto">
+        <div className="w-16 h-16 rounded-full bg-[#BFDDF0]/30 mx-auto flex items-center justify-center mb-4">
+          <Package className="w-8 h-8 text-slate-600" />
+        </div>
+        <h3 className="font-bold text-lg text-slate-800 mb-2">Phone login required</h3>
+        <p className="text-xs text-slate-400 mb-6">
+          Login with your phone number to view and manage your personal orders.
+        </p>
+        <ShiprocketLoginButton
+          buttonText="Login with Phone Number"
+          className="w-full py-3.5 text-xs font-black tracking-widest uppercase rounded-full shadow-md bg-[#802a8f] hover:bg-[#802a8f]/90 text-white"
+          onSuccess={load}
+        />
+      </div>
+    );
+  }
 
   if (orders.length === 0) {
     return (
@@ -675,11 +761,19 @@ function MyOrdersEngine() {
 
   return (
     <div className="divide-y divide-slate-100">
-      <div className="p-6 md:px-8 border-b border-slate-100">
-        <h2 className="text-xl font-bold text-slate-900">My Orders</h2>
-        <p className="text-xs text-slate-500 mt-0.5">
-          Track, manage, or return your purchased items.
-        </p>
+      <div className="p-6 md:px-8 border-b border-slate-100 flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">My Orders</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Track, manage, or return your purchased items.
+          </p>
+        </div>
+        <Link
+          to="/my-orders"
+          className="text-xs font-bold px-4 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition"
+        >
+          Open Full Orders & Tracking →
+        </Link>
       </div>
 
       {orders.map((o) => {
@@ -690,6 +784,7 @@ function MyOrdersEngine() {
         const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
         const withinFourDays = diffDays <= 4;
         const canRequestReturn =
+          Boolean(o.db_id) &&
           isDelivered &&
           withinFourDays &&
           (lstatus as string) !== "return requested" &&
@@ -700,7 +795,7 @@ function MyOrdersEngine() {
             <div className="flex flex-wrap items-center justify-between gap-4 pb-4 mb-4 border-b border-slate-50 text-xs text-slate-500">
               <div>
                 <span className="font-bold text-slate-800 block md:inline">
-                  Order #{o.order_number}
+                  Order #{o.fastrr_order_id || o.order_number}
                 </span>
                 <span className="hidden md:inline mx-2">•</span>
                 <span>
@@ -713,19 +808,26 @@ function MyOrdersEngine() {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                {!o.isPaid && lstatus !== "cancelled" && lstatus !== "returned" && (
+                <Link
+                  to="/track"
+                  search={{ orderId: o.order_number } as any}
+                  className="bg-[#1c4f82] text-white font-bold px-3 py-1.5 rounded-lg hover:bg-[#163d65] transition"
+                >
+                  Track Order
+                </Link>
+                {o.db_id && !o.isPaid && lstatus !== "cancelled" && lstatus !== "returned" && o.payment_method?.toLowerCase() !== "cash_on_delivery" && (
                   <button
-                    onClick={() => payOnline(o)}
-                    disabled={payingId === o._id}
+                    onClick={() => payOnline({ ...o, _id: o.db_id! })}
+                    disabled={payingId === o.db_id}
                     className="bg-emerald-600 text-white font-bold px-3 py-1.5 rounded-lg hover:bg-emerald-700 transition"
                   >
-                    {payingId === o._id ? "Connecting..." : "Pay Online"}
+                    {payingId === o.db_id ? "Connecting..." : "Pay Online"}
                   </button>
                 )}
                 {canRequestReturn && (
                   <button
-                    onClick={() => requestReturn(o._id)}
-                    disabled={cancellingId === o._id}
+                    onClick={() => requestReturn(o.db_id!)}
+                    disabled={cancellingId === o.db_id}
                     className="border border-purple-200 text-purple-700 font-bold px-3 py-1.5 rounded-lg hover:bg-purple-50 transition"
                   >
                     Request Return
@@ -755,9 +857,9 @@ function MyOrdersEngine() {
                 }
               >
                 <img
-                  src={it.image || "https://placehold.co/100x100?text=Toy"}
+                  src={it.image ? resolveImage(it.image) : "https://placehold.co/100x100?text=Toy"}
                   alt={it.name}
-                  className="w-16 h-16 rounded-xl object-cover border border-slate-100 shrink-0"
+                  className="w-16 h-16 rounded-xl object-contain bg-white border border-slate-100 shrink-0 p-1"
                 />
                 <div className="flex-1 min-w-0">
                   <h4 className="font-bold text-sm text-slate-800 truncate">{it.name}</h4>

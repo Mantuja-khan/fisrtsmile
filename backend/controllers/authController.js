@@ -13,6 +13,39 @@ const generateToken = (id) => {
   });
 };
 
+const normalizePhone10 = (phone) => {
+  if (!phone) return "";
+  const digits = String(phone).replace(/\D/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+};
+
+const buildPhoneVariants = (phone) => {
+  const clean10 = normalizePhone10(phone);
+  if (!clean10) return [];
+  return [...new Set([String(phone).trim(), clean10, `+91${clean10}`, `91${clean10}`, `0${clean10}`].filter(Boolean))];
+};
+
+const ensureUserUniqueId = async (user) => {
+  if (user && !user.unique_id) {
+    await user.save();
+  }
+  return user;
+};
+
+const formatAuthUserResponse = (user, includeToken = true) => ({
+  _id: user._id,
+  unique_id: user.unique_id,
+  full_name: user.full_name,
+  email: user.email,
+  phone: user.phone,
+  address: user.address,
+  city: user.city,
+  state: user.state,
+  pincode: user.pincode,
+  role: user.role,
+  ...(includeToken ? { token: generateToken(user._id) } : {}),
+});
+
 // @desc    Auth user & get token
 // @route   POST /api/auth/login
 // @access  Public
@@ -28,18 +61,8 @@ export const authUser = async (req, res) => {
   }
 
   if (user && (await user.matchPassword(password))) {
-    res.json({
-      _id: user._id,
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      address: user.address,
-      city: user.city,
-      state: user.state,
-      pincode: user.pincode,
-      role: user.role,
-      token: generateToken(user._id),
-    });
+    await ensureUserUniqueId(user);
+    res.json(formatAuthUserResponse(user, true));
   } else {
     res.status(401).json({ message: "Invalid email or password" });
   }
@@ -115,18 +138,7 @@ export const registerUser = async (req, res) => {
       console.error("Welcome email failed:", err),
     );
 
-    res.status(201).json({
-      _id: user._id,
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      address: user.address,
-      city: user.city,
-      state: user.state,
-      pincode: user.pincode,
-      role: user.role,
-      token: generateToken(user._id),
-    });
+    res.status(201).json(formatAuthUserResponse(user, true));
   } else {
     res.status(400).json({ message: "Invalid user data" });
   }
@@ -152,18 +164,7 @@ export const updateUserProfile = async (req, res) => {
 
     const updatedUser = await user.save();
 
-    res.json({
-      _id: updatedUser._id,
-      full_name: updatedUser.full_name,
-      email: updatedUser.email,
-      phone: updatedUser.phone,
-      address: updatedUser.address,
-      city: updatedUser.city,
-      state: updatedUser.state,
-      pincode: updatedUser.pincode,
-      role: updatedUser.role,
-      token: generateToken(updatedUser._id),
-    });
+    res.json(formatAuthUserResponse(updatedUser, true));
   } else {
     res.status(404).json({ message: "User not found" });
   }
@@ -176,17 +177,8 @@ export const getUserProfile = async (req, res) => {
   const user = await User.findById(req.user._id);
 
   if (user) {
-    res.json({
-      _id: user._id,
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      address: user.address,
-      city: user.city,
-      state: user.state,
-      pincode: user.pincode,
-      role: user.role,
-    });
+    await ensureUserUniqueId(user);
+    res.json(formatAuthUserResponse(user, false));
   } else {
     res.status(404).json({ message: "User not found" });
   }
@@ -197,6 +189,11 @@ export const getUserProfile = async (req, res) => {
 // @access  Private/Admin
 export const getUsers = async (req, res) => {
   const users = await User.find({}).sort({ createdAt: -1 });
+  for (const u of users) {
+    if (!u.unique_id) {
+      await u.save();
+    }
+  }
   res.json(users);
 };
 
@@ -400,20 +397,31 @@ export const shiprocketLogin = async (req, res) => {
   }
 
   try {
-    // Standardize phone number format
-    let formattedPhone = phone.trim();
-    if (formattedPhone.startsWith("+91")) {
-      formattedPhone = formattedPhone.slice(3);
-    } else if (formattedPhone.startsWith("91") && formattedPhone.length === 12) {
-      formattedPhone = formattedPhone.slice(2);
+    // Standardize phone number format to canonical 10-digit Indian mobile number
+    const formattedPhone = normalizePhone10(phone);
+    if (!formattedPhone || formattedPhone.length < 10) {
+      return res.status(400).json({ message: "Valid 10-digit phone number is required." });
+    }
+    const phoneVariants = buildPhoneVariants(phone);
+
+    // Check Blacklist by phone variants
+    const blacklistedPhone = await Blacklist.findOne({ phone: { $in: phoneVariants } });
+    if (blacklistedPhone) {
+      return res.status(403).json({ message: "This phone number is blocked by admin." });
     }
 
-    // 1. Search for existing user by phone
-    let user = await User.findOne({ phone: formattedPhone });
+    // 1. Search for existing user strictly by phone first
+    let user = await User.findOne({ phone: { $in: phoneVariants } });
 
     // 2. Extract address details if present
     const sa = address_data && address_data.shipping_address ? address_data.shipping_address : {};
     const email = sa.email || req.body.email || "";
+    const normalizedEmail = email ? email.toLowerCase().trim() : "";
+    const isRealEmail =
+      normalizedEmail &&
+      !normalizedEmail.endsWith("@fastrr.com") &&
+      !normalizedEmail.endsWith("@trivoxotoys.com") &&
+      !normalizedEmail.endsWith("@dummy.com");
     const firstName = sa.first_name || "";
     const lastName = sa.last_name || "";
     const fullName = [firstName, lastName].filter(Boolean).join(" ") || "Trivoxo Customer";
@@ -423,9 +431,12 @@ export const shiprocketLogin = async (req, res) => {
     const state = sa.state || "";
     const pincode = sa.zipcode || sa.pincode || "";
 
-    // 3. If user doesn't exist, search by email to link them
-    if (!user && email) {
-      user = await User.findOne({ email: email.toLowerCase().trim() });
+    // 3. Only link an email-registered account if it has NO phone number yet (never merge two different phone numbers)
+    if (!user && isRealEmail) {
+      const emailUser = await User.findOne({ email: normalizedEmail });
+      if (emailUser && (!emailUser.phone || normalizePhone10(emailUser.phone) === formattedPhone)) {
+        user = emailUser;
+      }
     }
 
     if (user) {
@@ -436,7 +447,7 @@ export const shiprocketLogin = async (req, res) => {
           .json({ message: "Your account has been blocked. Please contact support." });
       }
 
-      // Update user details with newest verified info from Shiprocket Fastrr
+      // Normalize stored phone and update missing/newer details
       user.phone = formattedPhone;
       if (fullName && fullName !== "Trivoxo Customer") user.full_name = fullName;
       if (fullAddress) user.address = fullAddress;
@@ -446,25 +457,20 @@ export const shiprocketLogin = async (req, res) => {
 
       await user.save();
     } else {
-      // 4. Create new user
-      // We need a random secure password since it's a required field in User schema
+      // 4. Create new isolated user with its own unique_id
       const secureRandomPassword = crypto.randomBytes(16).toString("hex");
 
-      // Fallback email if email is empty or already taken by another account
-      let finalEmail = email ? email.toLowerCase().trim() : `${formattedPhone}@trivoxotoys.com`;
+      let finalEmail = isRealEmail ? normalizedEmail : `${formattedPhone}@trivoxotoys.com`;
       const emailExists = await User.findOne({ email: finalEmail });
       if (emailExists || !finalEmail) {
         finalEmail = `${formattedPhone}@trivoxotoys.com`;
       }
 
-      // Check if this fallback email exists
       const fallbackExists = await User.findOne({ email: finalEmail });
       if (fallbackExists) {
-        // If collision still happens (rare), append timestamp
         finalEmail = `${formattedPhone}-${Date.now()}@trivoxotoys.com`;
       }
 
-      // Create user
       user = await User.create({
         full_name: fullName,
         email: finalEmail,
@@ -477,19 +483,8 @@ export const shiprocketLogin = async (req, res) => {
       });
     }
 
-    // Return user info and our local application JWT token
-    return res.status(200).json({
-      _id: user._id,
-      full_name: user.full_name,
-      email: user.email,
-      phone: user.phone,
-      address: user.address,
-      city: user.city,
-      state: user.state,
-      pincode: user.pincode,
-      role: user.role,
-      token: generateToken(user._id),
-    });
+    await ensureUserUniqueId(user);
+    return res.status(200).json(formatAuthUserResponse(user, true));
   } catch (error) {
     console.error("Shiprocket Fastrr Auto-Login Error:", error);
     return res
