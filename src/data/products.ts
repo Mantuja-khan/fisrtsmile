@@ -48,6 +48,8 @@ export type Product = {
   length?: number;
   breadth?: number;
   height?: number;
+  sku?: string;
+  asin?: string;
   shiprocketVariantId?: string;
   _id?: string;
 };

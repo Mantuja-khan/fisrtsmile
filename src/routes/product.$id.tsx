@@ -335,7 +335,7 @@ function ProductPage() {
             <p className="text-sm text-muted-foreground leading-relaxed">{product.description}</p>
           </div>
 
-          {(product.weight || product.length) && (
+          {(product.weight || product.length || product.sku || product.asin) && (
             <div className="mt-5 p-3 bg-slate-50 rounded-xl border border-slate-100">
               <h3 className="text-xs    uppercase tracking-wider text-slate-500 mb-2">
                 Specifications
@@ -347,12 +347,26 @@ function ProductPage() {
                     <span className="   text-slate-800">{product.weight} KG</span>
                   </div>
                 )}
-                <div className="flex justify-between border-b border-slate-200/50 pb-1.5 col-span-2 sm:col-span-1">
-                  <span className="text-slate-500">Dimensions (L×B×H)</span>
-                  <span className="   text-slate-800">
-                    {product.length ?? 10} × {product.breadth ?? 10} × {product.height ?? 10} CM
-                  </span>
-                </div>
+                {(product.weight || product.length) && (
+                  <div className="flex justify-between border-b border-slate-200/50 pb-1.5 col-span-2 sm:col-span-1">
+                    <span className="text-slate-500">Dimensions (L×B×H)</span>
+                    <span className="   text-slate-800">
+                      {product.length ?? 10} × {product.breadth ?? 10} × {product.height ?? 10} CM
+                    </span>
+                  </div>
+                )}
+                {product.sku && (
+                  <div className="flex justify-between border-b border-slate-200/50 pb-1.5">
+                    <span className="text-slate-500">SKU</span>
+                    <span className="font-mono font-semibold text-slate-800">{product.sku}</span>
+                  </div>
+                )}
+                {product.asin && (
+                  <div className="flex justify-between border-b border-slate-200/50 pb-1.5">
+                    <span className="text-slate-500">ASIN</span>
+                    <span className="font-mono font-semibold text-slate-800">{product.asin}</span>
+                  </div>
+                )}
               </div>
             </div>
           )}

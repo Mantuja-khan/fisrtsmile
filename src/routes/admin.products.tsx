@@ -54,7 +54,18 @@ type ProductRow = {
   length?: number;
   breadth?: number;
   height?: number;
+  sku?: string;
+  asin?: string;
 };
+
+const generateSkuFromName = (name: string) =>
+  name
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toUpperCase()
+    .slice(0, 64)
+    .replace(/-+$/, "");
 
 function AdminProducts() {
   const qc = useQueryClient();
@@ -63,6 +74,10 @@ function AdminProducts() {
   const [offerOpen, setOfferOpen] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<string>("");
+  const [nameInput, setNameInput] = useState("");
+  const [skuInput, setSkuInput] = useState("");
+  const [skuManuallyEdited, setSkuManuallyEdited] = useState(false);
+  const [asinInput, setAsinInput] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [stockFilter, setStockFilter] = useState<"all" | "low" | "out">("all");
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
@@ -354,6 +369,9 @@ function AdminProducts() {
               const description = cleanStr(descRaw);
               const badge = cleanStr(getVal(r, ["badge", "badges", "tag", "tags"])) || null;
               const brand = cleanStr(brandRaw) || null;
+              const rawSkuExcel = cleanStr(getVal(r, ["sku", "skucode", "productsku"])).toUpperCase();
+              const sku = rawSkuExcel || generateSkuFromName(name);
+              const asin = cleanStr(getVal(r, ["asin", "asinnumber", "asincode"])).toUpperCase();
 
               const age_range_raw = getVal(r, ["agerange", "age", "years", "ages"]);
               const ageRangeRes = normalizeAgeRange(age_range_raw);
@@ -483,6 +501,11 @@ function AdminProducts() {
                 );
               }
 
+              // 8. ASIN validation
+              if (asin && !/^[A-Z0-9]{10}$/.test(asin)) {
+                errors.push("ASIN Number must be exactly 10 alphanumeric characters");
+              }
+
               return {
                 name: finalName,
                 description,
@@ -492,6 +515,8 @@ function AdminProducts() {
                 images: parsedGallery,
                 badge,
                 brand,
+                sku,
+                asin,
                 age_range,
                 weight: parsedWeight,
                 length: parsedLength,
@@ -563,6 +588,8 @@ function AdminProducts() {
           category: row.category,
           brand: row.brand,
           badge: row.badge,
+          sku: row.sku || "",
+          asin: row.asin || "",
           age_range: row.age_range,
           weight: row.weight,
           length: row.length,
@@ -622,7 +649,14 @@ function AdminProducts() {
 
   const handleEdit = (p: ProductRow) => {
     const catId = p.category?._id || p.category || "";
+    const prodName = p.name || "";
+    const autoSku = generateSkuFromName(prodName);
+    const existingSku = (p.sku || "").toUpperCase();
     setSelectedCatId(catId);
+    setNameInput(prodName);
+    setSkuInput(existingSku || autoSku);
+    setSkuManuallyEdited(Boolean(existingSku && existingSku !== autoSku));
+    setAsinInput((p.asin || "").toUpperCase());
     setEditing(p);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -631,6 +665,10 @@ function AdminProducts() {
   const handleNew = () => {
     setEditing(null);
     setSelectedCatId("");
+    setNameInput("");
+    setSkuInput("");
+    setSkuManuallyEdited(false);
+    setAsinInput("");
     setShowForm(true);
   };
 
@@ -672,8 +710,18 @@ function AdminProducts() {
       .map((s) => s.trim())
       .filter((s) => !!s);
 
+    const cleanSku = skuInput.trim().toUpperCase();
+    const cleanAsin = asinInput.trim().toUpperCase();
+
+    if (cleanSku && !/^[A-Z0-9_-]{1,64}$/.test(cleanSku)) {
+      return toast.error("SKU may contain only letters, numbers, hyphens, and underscores (max 64 chars)");
+    }
+    if (cleanAsin && !/^[A-Z0-9]{10}$/.test(cleanAsin)) {
+      return toast.error("ASIN Number must be exactly 10 alphanumeric characters");
+    }
+
     const payload = {
-      name: String(fd.get("name") || "").trim(),
+      name: nameInput.trim() || String(fd.get("name") || "").trim(),
       description: String(fd.get("description") || ""),
       category: (fd.get("category") as string) || null,
       price: Number(fd.get("price")),
@@ -682,6 +730,8 @@ function AdminProducts() {
       images: images,
       badge: fd.getAll("badge").filter(Boolean).join(",") || null,
       brand: (fd.get("brand") as string) || null,
+      sku: cleanSku,
+      asin: cleanAsin,
       age_range: fd.getAll("age_range").filter(Boolean).join(","),
       stock: fd.get("stock") !== "" && fd.get("stock") !== null ? Math.max(0, Math.floor(Number(fd.get("stock")))) : 0,
       show_stock: fd.get("show_stock") === "on",
@@ -905,7 +955,14 @@ function AdminProducts() {
               <input
                 name="name"
                 required
-                defaultValue={editing?.name}
+                value={nameInput}
+                onChange={(e) => {
+                  const nextName = e.target.value;
+                  setNameInput(nextName);
+                  if (!skuManuallyEdited) {
+                    setSkuInput(generateSkuFromName(nextName));
+                  }
+                }}
                 placeholder="Product name"
                 className="w-full px-3 py-2 text-sm border border-input rounded"
               />
@@ -1001,6 +1058,48 @@ function AdminProducts() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                SKU <span className="text-[10px] font-normal italic lowercase">(Auto from name / Optional)</span>
+              </label>
+              <input
+                name="sku"
+                type="text"
+                value={skuInput}
+                onChange={(e) => {
+                  setSkuInput(e.target.value.toUpperCase());
+                  setSkuManuallyEdited(true);
+                }}
+                maxLength={64}
+                placeholder="e.g. WOODEN-TEDDY-BEAR"
+                className="w-full px-3 py-2 text-sm border border-input rounded font-mono uppercase"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-muted-foreground uppercase block mb-1">
+                ASIN Number <span className="text-[10px] font-normal italic lowercase">(Optional)</span>
+              </label>
+              <input
+                name="asin"
+                type="text"
+                value={asinInput}
+                onChange={(e) => setAsinInput(e.target.value.toUpperCase())}
+                maxLength={10}
+                placeholder="e.g. B08N5WRWNW"
+                className={`w-full px-3 py-2 text-sm border rounded font-mono uppercase ${
+                  asinInput.trim().length > 0 && !/^[A-Z0-9]{10}$/.test(asinInput.trim())
+                    ? "border-rose-400 focus:outline-rose-500"
+                    : "border-input"
+                }`}
+              />
+              {asinInput.trim().length > 0 && !/^[A-Z0-9]{10}$/.test(asinInput.trim()) && (
+                <p className="text-[11px] text-rose-600 mt-1">
+                  Must be exactly 10 alphanumeric characters ({asinInput.trim().length}/10)
+                </p>
+              )}
             </div>
 
             <div className="md:col-span-2">
@@ -1384,6 +1483,16 @@ function AdminProducts() {
                   <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase ${stockBadgeClass}`}>
                     {currentStock === 0 || !p.in_stock ? "Out of Stock (0)" : `Available: ${currentStock} pcs`}
                   </span>
+                  {p.sku && (
+                    <span className="bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.5 rounded font-mono font-bold text-[10px]">
+                      SKU: {p.sku}
+                    </span>
+                  )}
+                  {p.asin && (
+                    <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded font-mono font-bold text-[10px]">
+                      ASIN: {p.asin}
+                    </span>
+                  )}
                   {p.is_sale && (
                     <span className="bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase text-[9px]">
                       Flash / Sale Area

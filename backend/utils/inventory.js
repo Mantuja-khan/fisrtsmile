@@ -44,6 +44,7 @@ async function findProductForOrderItem(item) {
         candidateIds.includes(String(prod._id)) ||
         candidateIds.includes(variantNum) ||
         candidateIds.includes(prodNum) ||
+        (prod.sku && candidateIds.includes(String(prod.sku))) ||
         (prod.shiprocketVariantId && candidateIds.includes(String(prod.shiprocketVariantId)))
       ) {
         return prod;

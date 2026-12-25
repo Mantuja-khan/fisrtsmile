@@ -1,6 +1,18 @@
 import Product from "../models/Product.js";
 import Review from "../models/Review.js";
 
+const normalizeSku = (raw) => {
+  if (raw === undefined || raw === null) return "";
+  return String(raw).trim().toUpperCase();
+};
+
+const normalizeAsin = (raw) => {
+  if (raw === undefined || raw === null) return "";
+  return String(raw).trim().toUpperCase();
+};
+
+const isValidAsin = (asin) => !asin || /^[A-Z0-9]{10}$/.test(asin);
+
 // Helper function to deterministically convert any string ID to a safe 32-bit positive integer
 const convertToNumericId = (idStr, suffix = "") => {
   if (!idStr) return 0;
@@ -71,7 +83,7 @@ const formatProduct = (product) => {
         title: product.badge || "Default",
         price: product.price ? product.price.toFixed(2) : "0.00",
         compare_at_price: product.mrp ? product.mrp.toFixed(2) : null,
-        sku: product._id.toString(),
+        sku: product.sku || product._id.toString(),
         quantity: effectiveInStock ? stockQty : 0,
         created_at: product.createdAt,
         updated_at: product.updatedAt,
@@ -125,6 +137,8 @@ const formatProduct = (product) => {
     length: product.length,
     breadth: product.breadth,
     height: product.height,
+    sku: product.sku || "",
+    asin: product.asin || "",
     shiprocketVariantId: product.shiprocketVariantId || ""
   };
 };
@@ -224,76 +238,98 @@ export const getProductById = async (req, res) => {
 // @route   POST /api/products
 // @access  Private/Admin
 export const createProduct = async (req, res) => {
-  const {
-    name,
-    description,
-    price,
-    mrp,
-    image,
-    images,
-    badge,
-    category,
-    brand,
-    age_range,
-    stock,
-    show_stock,
-    in_stock,
-    show_in_hero,
-    show_in_popup,
-    is_sale,
-    offer_starts_at,
-    offer_expires_at,
-    weight,
-    length,
-    breadth,
-    height,
-  } = req.body;
+  try {
+    const {
+      name,
+      description,
+      price,
+      mrp,
+      image,
+      images,
+      badge,
+      category,
+      brand,
+      age_range,
+      stock,
+      show_stock,
+      in_stock,
+      show_in_hero,
+      show_in_popup,
+      is_sale,
+      offer_starts_at,
+      offer_expires_at,
+      weight,
+      length,
+      breadth,
+      height,
+      sku,
+      asin,
+    } = req.body;
 
-  const finalMrp = mrp ? Number(mrp) : Number(price);
-  // Calculate offer_pct automatically if not provided
-  const offer_pct =
-    req.body.offer_pct !== undefined
-      ? req.body.offer_pct
-      : finalMrp > price
-        ? Math.round(((finalMrp - price) / finalMrp) * 100)
-        : 0;
+    const normalizedSku = normalizeSku(sku);
+    const normalizedAsin = normalizeAsin(asin);
 
-  const parsedStock =
-    stock !== undefined && stock !== null && stock !== ""
-      ? Math.max(0, Math.floor(Number(stock)))
-      : in_stock === false
-        ? 0
-        : 100;
-  const finalInStock = parsedStock > 0 && in_stock !== false;
+    if (normalizedSku && !/^[A-Z0-9_-]{1,64}$/.test(normalizedSku)) {
+      return res.status(400).json({
+        message: "SKU may contain only letters, numbers, hyphens, and underscores (max 64 characters).",
+      });
+    }
+    if (!isValidAsin(normalizedAsin)) {
+      return res.status(400).json({
+        message: "ASIN Number must be exactly 10 alphanumeric characters.",
+      });
+    }
 
-  const product = new Product({
-    name,
-    description,
-    price,
-    mrp: finalMrp,
-    offer_pct,
-    image,
-    images: images || [],
-    badge,
-    category,
-    brand,
-    age_range,
-    stock: parsedStock,
-    show_stock: show_stock !== undefined ? Boolean(show_stock) : true,
-    in_stock: finalInStock,
-    show_in_hero: show_in_hero || false,
-    show_in_popup: show_in_popup || false,
-    is_sale: is_sale || false,
-    offer_starts_at,
-    offer_expires_at,
-    weight: weight ? Number(weight) : undefined,
-    length: length ? Number(length) : undefined,
-    breadth: breadth ? Number(breadth) : undefined,
-    height: height ? Number(height) : undefined,
-  });
+    const finalMrp = mrp ? Number(mrp) : Number(price);
+    // Calculate offer_pct automatically if not provided
+    const offer_pct =
+      req.body.offer_pct !== undefined
+        ? req.body.offer_pct
+        : finalMrp > price
+          ? Math.round(((finalMrp - price) / finalMrp) * 100)
+          : 0;
 
-  const createdProduct = await product.save();
-  res.status(201).json(createdProduct);
+    const parsedStock =
+      stock !== undefined && stock !== null && stock !== ""
+        ? Math.max(0, Math.floor(Number(stock)))
+        : in_stock === false
+          ? 0
+          : 100;
+    const finalInStock = parsedStock > 0 && in_stock !== false;
+
+    const product = new Product({
+      name,
+      description,
+      price,
+      mrp: finalMrp,
+      offer_pct,
+      image,
+      images: images || [],
+      badge,
+      category,
+      brand,
+      age_range,
+      stock: parsedStock,
+      show_stock: show_stock !== undefined ? Boolean(show_stock) : true,
+      in_stock: finalInStock,
+      show_in_hero: show_in_hero || false,
+      show_in_popup: show_in_popup || false,
+      is_sale: is_sale || false,
+      offer_starts_at,
+      offer_expires_at,
+      weight: weight ? Number(weight) : undefined,
+      length: length ? Number(length) : undefined,
+      breadth: breadth ? Number(breadth) : undefined,
+      height: height ? Number(height) : undefined,
+      sku: normalizedSku,
+      asin: normalizedAsin,
+    });
+
+    const createdProduct = await product.save();
+    res.status(201).json(createdProduct);
+  } catch (error) {
+    res.status(400).json({ message: error.message || "Invalid product data" });
+  }
 };
 
 // @desc    Update a product
@@ -324,7 +360,27 @@ export const updateProduct = async (req, res) => {
       length,
       breadth,
       height,
+      sku,
+      asin,
     } = req.body;
+
+    if (sku !== undefined) {
+      const normalizedSku = normalizeSku(sku);
+      if (normalizedSku && !/^[A-Z0-9_-]{1,64}$/.test(normalizedSku)) {
+        return res.status(400).json({
+          message: "SKU may contain only letters, numbers, hyphens, and underscores (max 64 characters).",
+        });
+      }
+    }
+
+    if (asin !== undefined) {
+      const normalizedAsin = normalizeAsin(asin);
+      if (!isValidAsin(normalizedAsin)) {
+        return res.status(400).json({
+          message: "ASIN Number must be exactly 10 alphanumeric characters.",
+        });
+      }
+    }
 
     const product = await findProductById(req.params.id);
 
@@ -375,6 +431,12 @@ export const updateProduct = async (req, res) => {
       product.length = length ? Number(length) : length === "" ? undefined : product.length;
       product.breadth = breadth ? Number(breadth) : breadth === "" ? undefined : product.breadth;
       product.height = height ? Number(height) : height === "" ? undefined : product.height;
+      if (sku !== undefined) {
+        product.sku = normalizeSku(sku);
+      }
+      if (asin !== undefined) {
+        product.asin = normalizeAsin(asin);
+      }
 
       const updatedProduct = await product.save();
       res.json(updatedProduct);

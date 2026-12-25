@@ -11,6 +11,22 @@ const productSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    sku: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: "",
+    },
+    asin: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: "",
+      validate: {
+        validator: (v) => !v || /^[A-Z0-9]{10}$/.test(v),
+        message: "ASIN Number must be exactly 10 alphanumeric characters",
+      },
+    },
 
     mrp: { type: Number },
     offer_pct: { type: Number, default: 0 },

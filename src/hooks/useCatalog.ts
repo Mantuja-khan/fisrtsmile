@@ -100,6 +100,8 @@ const mapRow = (r: DbRow): Product => {
     length: 10,
     breadth: 10,
     height: 10,
+    sku: raw.sku || "",
+    asin: raw.asin || "",
     shiprocketVariantId: variant?.id ? String(variant.id) : undefined,
     _id: r.id,
   };

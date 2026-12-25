@@ -56,7 +56,7 @@ const formatProduct = (product) => {
         title: product.badge || "Default",
         price: product.price ? product.price.toFixed(2) : "0.00",
         compare_at_price: product.mrp ? product.mrp.toFixed(2) : null,
-        sku: product._id.toString(),
+        sku: product.sku || product._id.toString(),
         quantity: effectiveInStock ? stockQty : 0,
         created_at: product.createdAt,
         updated_at: product.updatedAt,
@@ -110,6 +110,8 @@ const formatProduct = (product) => {
     length: product.length,
     breadth: product.breadth,
     height: product.height,
+    sku: product.sku || "",
+    asin: product.asin || "",
     shiprocketVariantId: product.shiprocketVariantId || ""
   };
 };
@@ -675,7 +677,7 @@ const callShiprocketCheckoutApi = async (url, payload) => {
 
 export const buildProductLookupMap = async () => {
   const products = await Product.find({})
-    .select("_id name price image images shiprocketVariantId")
+    .select("_id name price image images sku shiprocketVariantId")
     .lean();
   const map = new Map();
   for (const p of products) {
@@ -683,6 +685,7 @@ export const buildProductLookupMap = async () => {
     const numericId = convertToNumericId(p._id);
     if (variantId) map.set(String(variantId), p);
     if (numericId) map.set(String(numericId), p);
+    if (p.sku) map.set(String(p.sku), p);
     map.set(String(p._id), p);
   }
   return map;
@@ -1627,6 +1630,7 @@ export const orderWebhook = async (req, res) => {
         const foundProd = await Product.findOne({
           $or: [
             { name: item.name || item.title },
+            { sku },
             { shiprocketVariantId: sku }
           ]
         });
