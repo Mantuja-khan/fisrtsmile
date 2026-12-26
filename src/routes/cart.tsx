@@ -28,6 +28,8 @@ function CartPage() {
           variant_id: item.product.shiprocketVariantId || item.product._id || item.product.id,
           quantity: item.qty,
         })),
+        undefined,
+        "cart",
       );
     } catch (err: any) {
       console.error("Checkout error:", err);

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import api from "@/services/api";
 import { resolveImage, effectivePrice, type Product } from "@/data/products";
 import { useAuth } from "@/store/auth";
@@ -83,6 +83,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
                   : [img],
               rating: 0,
               ratingCount: 0,
+              stock: typeof r.stock === "number" ? r.stock : variant?.quantity,
+              showStock: r.show_stock !== false,
               inStock: r.status === "active",
               badge: r.tags,
               ageRange: "All",
@@ -103,60 +105,93 @@ export function ShopProvider({ children }: { children: ReactNode }) {
 
   const { user } = useAuth();
   const [isSynced, setIsSynced] = useState(false);
-  const [prevUser, setPrevUser] = useState<any>(null);
+  const prevUserIdRef = useRef<string | null>(null);
+  const syncedUserIdRef = useRef<string | null>(null);
 
-  // Sync state and handle logout transition
+  // Sync state and handle logout / user-switch transition
   useEffect(() => {
-    if (prevUser && !user) {
+    const currentUserId = user?._id ? String(user._id) : null;
+    if (prevUserIdRef.current && !currentUserId) {
       // User logged out
       setCart([]);
       setIsSynced(false);
+      syncedUserIdRef.current = null;
+      try {
+        localStorage.removeItem("ts_cart_owner");
+      } catch {
+        // ignore
+      }
     }
-    setPrevUser(user);
-  }, [user, prevUser]);
+    prevUserIdRef.current = currentUserId;
+  }, [user?._id]);
 
-  // Load and merge user cart on login
+  // Load and reconcile user cart ONCE per logged-in user session (never multiply on re-render/StrictMode)
   useEffect(() => {
-    if (!user) return;
+    const currentUserId = user?._id ? String(user._id) : null;
+    if (!currentUserId) return;
+    if (syncedUserIdRef.current === currentUserId) return;
+    syncedUserIdRef.current = currentUserId;
 
     api
       .get("/auth/cart")
       .then(({ data }) => {
-        const dbCart = (data.cart || []) as CartItem[];
+        const dbCart = Array.isArray(data.cart)
+          ? (data.cart as CartItem[]).map((item) => ({
+              id: String(item.id),
+              qty: Math.max(1, Number(item.qty) || 1),
+            }))
+          : [];
+
+        const storedOwner = localStorage.getItem("ts_cart_owner");
+
         setCart((currentLocalCart) => {
+          // If local cart already belongs to this same logged-in user (e.g. page refresh),
+          // never sum dbCart + localCart (which caused 2x/4x duplication!).
+          if (storedOwner === currentUserId) {
+            return dbCart.length > 0 ? dbCart : currentLocalCart;
+          }
+
+          // If local cart belonged to a different previous user, replace with this user's DB cart.
+          if (storedOwner && storedOwner !== currentUserId) {
+            return dbCart;
+          }
+
+          // True guest -> login merge (runs once): combine distinct items, preserving higher qty without multiplying.
           const mergedMap = new Map<string, number>();
-
-          // 1. Put database items first
           dbCart.forEach((item) => {
-            mergedMap.set(String(item.id), Number(item.qty));
+            mergedMap.set(item.id, item.qty);
           });
-
-          // 2. Add local guest items, summing the quantity if already present
           currentLocalCart.forEach((item) => {
-            const currentQty = mergedMap.get(String(item.id)) || 0;
-            mergedMap.set(String(item.id), currentQty + Number(item.qty));
+            const key = String(item.id);
+            const localQty = Math.max(1, Number(item.qty) || 1);
+            const dbQty = mergedMap.get(key) || 0;
+            mergedMap.set(key, Math.max(dbQty, localQty));
           });
 
-          const mergedCart = Array.from(mergedMap.entries()).map(([id, qty]) => ({
-            id,
-            qty,
-          }));
-
-          return mergedCart;
+          return Array.from(mergedMap.entries()).map(([id, qty]) => ({ id, qty }));
         });
+
+        try {
+          localStorage.setItem("ts_cart_owner", currentUserId);
+        } catch {
+          // ignore
+        }
         setIsSynced(true);
       })
-      .catch((err) => console.error("Error loading backend cart:", err));
-  }, [user]);
+      .catch((err) => {
+        console.error("Error loading backend cart:", err);
+        syncedUserIdRef.current = null;
+      });
+  }, [user?._id]);
 
-  // Save cart to backend when it changes (only after sync has completed)
+  // Save cart to backend when it changes (only after initial load has completed)
   useEffect(() => {
-    if (!user || !isSynced) return;
+    if (!user?._id || !isSynced) return;
 
     api
       .post("/auth/cart", { cart })
       .catch((err) => console.error("Error updating backend cart:", err));
-  }, [cart, user, isSynced]);
+  }, [cart, user?._id, isSynced]);
 
   const value = useMemo<ShopState>(() => {
     const cartItems: CartProduct[] = cart
@@ -177,17 +212,31 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       cartItems,
       subtotal,
       cartCount: cartItems.reduce((acc, i) => acc + i.qty, 0),
-      addToCart: (id, qty = 1) =>
+      addToCart: (id, qty = 1) => {
+        const key = String(id);
+        const addQty = Math.max(1, Math.floor(Number(qty) || 1));
         setCart((c) => {
-          const ex = c.find((i) => i.id === id);
-          if (ex) return c.map((i) => (i.id === id ? { ...i, qty: i.qty + qty } : i));
-          return [...c, { id, qty }];
-        }),
-      removeFromCart: (id) => setCart((c) => c.filter((i) => i.id !== id)),
-      setQty: (id, qty) =>
+          const ex = c.find((i) => String(i.id) === key);
+          if (ex) {
+            return c.map((i) =>
+              String(i.id) === key ? { id: key, qty: i.qty + addQty } : i,
+            );
+          }
+          return [...c, { id: key, qty: addQty }];
+        });
+      },
+      removeFromCart: (id) => {
+        const key = String(id);
+        setCart((c) => c.filter((i) => String(i.id) !== key));
+      },
+      setQty: (id, qty) => {
+        const key = String(id);
         setCart((c) =>
-          qty <= 0 ? c.filter((i) => i.id !== id) : c.map((i) => (i.id === id ? { ...i, qty } : i)),
-        ),
+          qty <= 0
+            ? c.filter((i) => String(i.id) !== key)
+            : c.map((i) => (String(i.id) === key ? { id: key, qty } : i)),
+        );
+      },
       toggleWishlist: (id) =>
         setWishlist((w) => (w.includes(id) ? w.filter((x) => x !== id) : [...w, id])),
       isInWishlist: (id) => wishlist.includes(id),

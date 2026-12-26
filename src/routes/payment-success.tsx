@@ -27,11 +27,15 @@ function PaymentSuccess() {
           params.get("orderId") ||
           params.get("fastrr_order_id");
         const pendingId = localStorage.getItem("pending_shiprocket_order_id");
+        const pendingSource = localStorage.getItem("pending_shiprocket_source");
         const targetId = queryOrderId || pendingId || undefined;
 
         await api.post("/shiprocket/confirm-order", targetId ? { order_id: targetId } : {});
         if (pendingId) {
           localStorage.removeItem("pending_shiprocket_order_id");
+        }
+        localStorage.removeItem("pending_shiprocket_source");
+        if (pendingId && pendingSource !== "buy_now") {
           clearCart();
         }
       } catch {

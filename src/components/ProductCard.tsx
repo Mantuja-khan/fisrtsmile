@@ -140,8 +140,9 @@ export function ProductCard({ product }: { product: Product }) {
           disabled={isOutOfStock}
           onClick={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             if (isOutOfStock) return;
-            addToCart(product.id);
+            addToCart(product.id, 1);
             toast.success("Added to cart 🛒");
           }}
           className={`relative z-30 w-full flex items-center justify-center gap-1 py-1 sm:py-1.5 text-[9px] sm:text-[11px] font-extrabold uppercase tracking-widest rounded-none transition-all duration-300 ${

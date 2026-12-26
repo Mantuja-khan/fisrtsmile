@@ -33,6 +33,7 @@ export async function initiateShiprocketCheckout(
   nativeEvent: Event | undefined,
   items: ShiprocketCheckoutItem[],
   onCallback?: (data: any) => void,
+  source: "cart" | "buy_now" = "cart",
 ): Promise<void> {
   const origin = window.location.origin;
   const payload = {
@@ -40,6 +41,12 @@ export async function initiateShiprocketCheckout(
     redirectUrl: `${origin}/payment-success`,
     timestamp: new Date().toISOString(),
   };
+
+  try {
+    localStorage.setItem("pending_shiprocket_source", source);
+  } catch {
+    // ignore storage errors
+  }
 
   const res = await api.post("/shiprocket/checkout-token", payload);
 

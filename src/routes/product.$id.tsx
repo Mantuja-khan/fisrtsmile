@@ -184,16 +184,20 @@ function ProductPage() {
   const handleBuyNow = async (e: React.MouseEvent) => {
     e.preventDefault();
     if (buyingNow || !isAvailable) return;
-    addToCart(product.id, qty);
     setBuyingNow(true);
     const toastId = toast.loading("Initiating checkout...");
     try {
-      await initiateShiprocketCheckout(e.nativeEvent, [
-        {
-          variant_id: product.shiprocketVariantId || product.id,
-          quantity: qty,
-        },
-      ]);
+      await initiateShiprocketCheckout(
+        e.nativeEvent,
+        [
+          {
+            variant_id: product.shiprocketVariantId || product.id,
+            quantity: qty,
+          },
+        ],
+        undefined,
+        "buy_now",
+      );
       toast.dismiss(toastId);
     } catch (err: any) {
       toast.dismiss(toastId);
