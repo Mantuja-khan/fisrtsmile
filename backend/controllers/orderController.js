@@ -36,12 +36,17 @@ export const addOrderItems = async (req, res) => {
           ? await Product.findOne({ name: item.name })
           : null;
       if (prod) {
-        const stockQty = typeof prod.stock === "number" ? prod.stock : prod.in_stock ? 100 : 0;
+        const stockQty =
+          typeof prod.stock === "number"
+            ? Math.max(0, prod.stock)
+            : prod.in_stock === false
+              ? 0
+              : 100;
         const reqQty = Math.max(1, Number(item.qty || item.quantity || 1));
-        if (!prod.in_stock || stockQty < reqQty) {
+        if (stockQty <= 0 || stockQty < reqQty) {
           res.status(400).json({
             message:
-              stockQty <= 0 || !prod.in_stock
+              stockQty <= 0
                 ? `${prod.name} is currently out of stock`
                 : `Only ${stockQty} unit(s) available for ${prod.name}`,
           });

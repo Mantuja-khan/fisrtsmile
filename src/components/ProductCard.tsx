@@ -10,7 +10,7 @@ export function ProductCard({ product }: { product: Product }) {
   const wished = isInWishlist(product.id);
   const finalPrice = effectivePrice(product.price, product.offerPct);
   const availableStock = typeof product.stock === "number" ? Math.max(0, product.stock) : undefined;
-  const isOutOfStock = !product.inStock || (availableStock !== undefined && availableStock <= 0);
+  const isOutOfStock = availableStock !== undefined ? availableStock <= 0 : !product.inStock;
 
   // Use useRouterState to safely read search params without throwing on routes
   // that don't define validateSearch (e.g. /product/$id).

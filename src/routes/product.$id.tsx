@@ -166,7 +166,7 @@ function ProductPage() {
 
   const wished = isInWishlist(product.id);
   const availableStock = typeof product.stock === "number" ? Math.max(0, product.stock) : undefined;
-  const isAvailable = product.inStock && (availableStock === undefined || availableStock > 0);
+  const isAvailable = availableStock !== undefined ? availableStock > 0 : product.inStock;
   const finalPrice = product.price;
   const off = discountPct(product.price, product.mrp);
   const related = products

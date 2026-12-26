@@ -54,8 +54,8 @@ function CartPage() {
   const shipping = subtotal > 0 && subtotal < 999 ? 49 : 0;
   const total = Math.max(0, subtotal - discount) + shipping;
   const hasOutOfStock = cartItems.some((item) => {
-    const s = typeof item.product.stock === "number" ? item.product.stock : undefined;
-    return !item.product.inStock || (s !== undefined && s < item.qty);
+    const s = typeof item.product.stock === "number" ? Math.max(0, item.product.stock) : undefined;
+    return s !== undefined ? s <= 0 || s < item.qty : !item.product.inStock;
   });
 
   if (cartItems.length === 0) {
@@ -108,8 +108,9 @@ function CartPage() {
                   <span className="text-xs line-through text-muted-foreground">
                     ₹{item.product.mrp.toLocaleString("en-IN")}
                   </span>
-                  {(!item.product.inStock ||
-                    (typeof item.product.stock === "number" && item.product.stock < item.qty)) && (
+                  {(typeof item.product.stock === "number"
+                    ? item.product.stock <= 0 || item.product.stock < item.qty
+                    : !item.product.inStock) && (
                     <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 bg-rose-100 text-rose-700">
                       Out of Stock
                     </span>

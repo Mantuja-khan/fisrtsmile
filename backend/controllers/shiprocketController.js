@@ -32,10 +32,10 @@ const formatProduct = (product) => {
   const stockQty =
     typeof product.stock === "number"
       ? Math.max(0, product.stock)
-      : product.in_stock
-        ? 100
-        : 0;
-  const effectiveInStock = Boolean(product.in_stock && stockQty > 0);
+      : product.in_stock === false
+        ? 0
+        : 100;
+  const effectiveInStock = stockQty > 0;
 
   return {
     id: numericId,
@@ -408,18 +408,23 @@ export const checkoutToken = async (req, res) => {
       });
     }
 
-    // Prevent checkout when any item is out of stock or exceeds available stock
+    // Prevent checkout when any item has 0 stock or exceeds available stock
     if (payload.cart_data?.items?.length) {
       const productMap = await buildProductLookupMap();
       for (const item of payload.cart_data.items) {
         const prod = productMap.get(String(item.variant_id || ""));
         if (prod) {
-          const stockQty = typeof prod.stock === "number" ? prod.stock : prod.in_stock ? 100 : 0;
+          const stockQty =
+            typeof prod.stock === "number"
+              ? Math.max(0, prod.stock)
+              : prod.in_stock === false
+                ? 0
+                : 100;
           const reqQty = Math.max(1, Number(item.quantity || 1));
-          if (!prod.in_stock || stockQty < reqQty) {
+          if (stockQty <= 0 || stockQty < reqQty) {
             return res.status(400).json({
               message:
-                stockQty <= 0 || !prod.in_stock
+                stockQty <= 0
                   ? `${prod.name} is currently out of stock`
                   : `Only ${stockQty} unit(s) available for ${prod.name}`,
             });
@@ -677,7 +682,7 @@ const callShiprocketCheckoutApi = async (url, payload) => {
 
 export const buildProductLookupMap = async () => {
   const products = await Product.find({})
-    .select("_id name price image images sku shiprocketVariantId")
+    .select("_id name price image images sku stock in_stock shiprocketVariantId")
     .lean();
   const map = new Map();
   for (const p of products) {

@@ -59,10 +59,10 @@ const formatProduct = (product) => {
   const stockQty =
     typeof product.stock === "number"
       ? Math.max(0, product.stock)
-      : product.in_stock
-        ? 100
-        : 0;
-  const effectiveInStock = Boolean(product.in_stock && stockQty > 0);
+      : product.in_stock === false
+        ? 0
+        : 100;
+  const effectiveInStock = stockQty > 0;
 
   return {
     id: numericId,
@@ -295,7 +295,7 @@ export const createProduct = async (req, res) => {
         : in_stock === false
           ? 0
           : 100;
-    const finalInStock = parsedStock > 0 && in_stock !== false;
+    const finalInStock = parsedStock > 0;
 
     const product = new Product({
       name,
@@ -413,10 +413,12 @@ export const updateProduct = async (req, res) => {
       if (stock !== undefined && stock !== null && stock !== "") {
         const nextStock = Math.max(0, Math.floor(Number(stock)));
         product.stock = nextStock;
-        product.in_stock = nextStock > 0 && in_stock !== false;
+        product.in_stock = nextStock > 0;
       } else if (in_stock !== undefined) {
         product.in_stock = Boolean(in_stock);
-        if (in_stock && (!product.stock || product.stock <= 0)) {
+        if (!in_stock) {
+          product.stock = 0;
+        } else if (!product.stock || product.stock <= 0) {
           product.stock = 1;
         }
       }

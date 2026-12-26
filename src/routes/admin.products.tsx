@@ -934,7 +934,7 @@ function AdminProducts() {
       </div>
 
       {showForm && (
-        <form onSubmit={save} className="bg-surface rounded-xl shadow-card p-4 space-y-3 relative">
+        <form key={editing?._id ?? "new"} onSubmit={save} className="bg-surface rounded-xl shadow-card p-4 space-y-3 relative">
           <button
             type="button"
             onClick={() => {
